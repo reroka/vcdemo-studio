@@ -14,6 +14,7 @@ from core_utils import (
     calc_ssim,
     calc_entropy,
     fmt_psnr,
+    vis_spectrum,
     generate_sample_image,
     export_zip_report,
 )
