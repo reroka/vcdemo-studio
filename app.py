@@ -148,12 +148,23 @@ with gr.Blocks(title="VCDemo Studio") as demo:
 
 
 if __name__ == "__main__":
+    # 用 FastAPI + uvicorn 掛載，而非 demo.launch()：
+    # launch() 啟動時會對 localhost 發 HEAD 請求做 3 秒逾時的可用性檢查，
+    # 在 Render 免費方案的慢速 CPU 上首次回應常超過 3 秒，
+    # 會誤判「localhost is not accessible」而讓整個服務啟動失敗。
+    # mount_gradio_app 是 Gradio 官方建議的正式部署方式，沒有這道檢查。
+    import uvicorn
+    from fastapi import FastAPI
+
     port = int(os.environ.get("PORT", 7860))
     demo.queue(default_concurrency_limit=1, max_size=4)
-    demo.launch(
+    fastapi_app = gr.mount_gradio_app(
+        FastAPI(),
+        demo,
+        path="/",
         theme=LECTURE_THEME,
         css=LECTURE_CSS,
         max_file_size="6mb",
-        server_name="0.0.0.0",
-        server_port=port,
+        footer_links=[],
     )
+    uvicorn.run(fastapi_app, host="0.0.0.0", port=port)
