@@ -835,34 +835,30 @@ def build_tab06_video():
         # ==================== 子頁 1: 視訊 GOP 編解碼 (I/P/B + RC) ====================
         with gr.Tab("視訊 GOP 編解碼 (I/P/B、半像素、碼率控制)"):
             with gr.Row(equal_height=False):
-                with gr.Column(scale=4, min_width=330, elem_classes=["ctrl-panel"]):
+                with gr.Column(scale=5, min_width=340, elem_classes=["ctrl-panel"]):
                     vid_in = gr.Video(
                         label=f"輸入影片 (上限 {MAX_VIDEO_MB:.0f} MB，自動縮放 {VIDEO_PROC_W}×{VIDEO_PROC_H})",
                         sources=["upload"],
-                        height=210,
+                        height=205,
                     )
-                    with gr.Row():
+                    with gr.Row(elem_classes=["align-bottom-row"]):
                         vid_demo_dd = gr.Dropdown(choices=DEMO_VIDEO_CHOICES, value=DEMO_VIDEO_CHOICES[0], label="內建測試影片", scale=3)
-                        vid_demo_btn = gr.Button("載入", size="sm", scale=1)
+                        vid_demo_btn = gr.Button("載入測試影片", variant="secondary", scale=2)
 
                     vid_pattern = gr.Radio(choices=GOP_PATTERN_CHOICES, value="IBBPBBP... (2 個 B 影格)", label="GOP 結構 (含 B 影格雙向預測)")
-                    with gr.Row():
-                        vid_gop = gr.Slider(1, 18, value=9, step=1, label="GOP 間隔 (I 影格週期)")
-                        vid_q = gr.Slider(5, 95, value=35, step=5, label="初始量化品質 Q")
-                    with gr.Row():
+                    vid_gop = gr.Slider(1, 18, value=9, step=1, label="GOP 間隔 (I 影格週期)")
+                    vid_q = gr.Slider(5, 95, value=35, step=5, label="初始量化品質 Q")
+                    vid_algo = gr.Dropdown(choices=ME_ALGO_CHOICES, value="菱形搜尋 (Diamond Search)", label="動態估測演算法")
+
+                    with gr.Accordion("進階編碼與碼率控制設定 (CBR / 影格範圍 / 半像素)", open=False):
                         vid_start = gr.Slider(0, max(1, MAX_VIDEO_FRAMES - 4), value=0, step=1, label="起始影格")
                         vid_max_frames = gr.Slider(8, MAX_VIDEO_FRAMES, value=16, step=2, label="處理影格數")
-
-                    vid_algo = gr.Dropdown(choices=ME_ALGO_CHOICES, value="菱形搜尋 (Diamond Search)", label="動態估測演算法")
-                    vid_sr = gr.Slider(4, 14, value=8, step=2, label="搜尋半徑 p")
-                    with gr.Row():
+                        vid_sr = gr.Slider(4, 14, value=8, step=2, label="搜尋半徑 p")
                         vid_half_pel = gr.Checkbox(value=True, label="半像素 (1/2-pel) ME")
                         vid_chroma_mc = gr.Checkbox(value=True, label="色度動態補償")
-                    vid_scene_cut = gr.Checkbox(value=True, label="場景切換自動插入 I 影格")
-
-                    with gr.Row():
+                        vid_scene_cut = gr.Checkbox(value=True, label="場景切換自動插入 I 影格")
                         vid_rc_en = gr.Checkbox(value=False, label="啟用碼率控制 (CBR)")
-                        vid_target_kbps = gr.Slider(150, 2500, value=600, step=50, label="目標碼率 (kbps)")
+                        vid_target_kbps = gr.Slider(150, 2500, value=600, step=50, label="目標碼率 (kbps)", visible=False)
 
                     vid_run_btn = gr.Button("執行視訊 GOP 編解碼", variant="primary")
 
@@ -876,23 +872,21 @@ def build_tab06_video():
         # ==================== 子頁 2: 單組影格 ME / MC 與搜尋路徑視覺化 ====================
         with gr.Tab("動態估測比較與搜尋路徑視覺化 (ME / SAD 曲面)"):
             with gr.Row(equal_height=False):
-                with gr.Column(scale=4, min_width=330, elem_classes=["ctrl-panel"]):
+                with gr.Column(scale=5, min_width=340, elem_classes=["ctrl-panel"]):
                     me_vid_in = gr.Video(label=f"輸入影片 (上限 {MAX_VIDEO_MB:.0f} MB)", sources=["upload"], height=200)
-                    with gr.Row():
+                    with gr.Row(elem_classes=["align-bottom-row"]):
                         me_demo_dd = gr.Dropdown(choices=DEMO_VIDEO_CHOICES, value=DEMO_VIDEO_CHOICES[0], label="內建測試影片", scale=3)
-                        me_demo_btn = gr.Button("載入", size="sm", scale=1)
+                        me_demo_btn = gr.Button("載入測試影片", variant="secondary", scale=2)
 
-                    with gr.Row():
-                        me_frame_idx = gr.Slider(1, max(2, MAX_VIDEO_FRAMES - 1), value=5, step=1, label="目標影格 t (依影片長度動態調整)")
-                        me_ref_offset = gr.Slider(1, 5, value=1, step=1, label="參考距離 k (比對 t-k)")
                     me_algo = gr.Radio(choices=ME_ALGO_CHOICES, value="三步搜尋 (TSS)", label="區塊比對搜尋演算法")
-                    with gr.Row():
+                    me_frame_idx = gr.Slider(1, max(2, MAX_VIDEO_FRAMES - 1), value=5, step=1, label="目標影格 t (依影片長度動態調整)")
+                    me_sr = gr.Slider(4, 16, value=10, step=2, label="搜尋半徑 p")
+
+                    with gr.Accordion("進階區塊與追蹤設定", open=False):
+                        me_ref_offset = gr.Slider(1, 5, value=1, step=1, label="參考距離 k (比對 t-k)")
                         me_block_size = gr.Radio(choices=["8×8", "16×16"], value="16×16", label="區塊大小")
                         me_metric = gr.Radio(choices=["SAD (絕對差和)", "MSE (均方誤差)"], value="SAD (絕對差和)", label="比對準則")
-                    with gr.Row():
-                        me_sr = gr.Slider(4, 16, value=10, step=2, label="搜尋半徑 p")
                         me_half_pel = gr.Checkbox(value=False, label="半像素精細化 (1/2-pel)")
-                    with gr.Row():
                         me_blk_r = gr.Slider(0, 11, value=4, step=1, label="追蹤區塊列 (Row)")
                         me_blk_c = gr.Slider(0, 15, value=5, step=1, label="追蹤區塊行 (Col)")
 
@@ -911,11 +905,11 @@ def build_tab06_video():
         # ==================== 子頁 3: 時間濾波與幀率轉換 (VcDemo 風格) ====================
         with gr.Tab("時間濾波與幀率轉換 (MCFI / MCTF)"):
             with gr.Row(equal_height=False):
-                with gr.Column(scale=4, min_width=330, elem_classes=["ctrl-panel"]):
+                with gr.Column(scale=5, min_width=340, elem_classes=["ctrl-panel"]):
                     tp_vid_in = gr.Video(label=f"輸入影片 (上限 {MAX_VIDEO_MB:.0f} MB)", sources=["upload"], height=200)
-                    with gr.Row():
+                    with gr.Row(elem_classes=["align-bottom-row"]):
                         tp_demo_dd = gr.Dropdown(choices=DEMO_VIDEO_CHOICES, value=DEMO_VIDEO_CHOICES[0], label="內建測試影片", scale=3)
-                        tp_demo_btn = gr.Button("載入", size="sm", scale=1)
+                        tp_demo_btn = gr.Button("載入測試影片", variant="secondary", scale=2)
 
                     tp_mode = gr.Radio(
                         choices=[
@@ -925,7 +919,7 @@ def build_tab06_video():
                         value="幀率轉換比較 (Repeat / Blend / MCFI)",
                         label="時間域實驗模式",
                     )
-                    tp_noise = gr.Slider(5, 35, value=18, step=1, label="合成雜訊標準差 σ（僅去雜訊模式生效）")
+                    tp_noise = gr.Slider(5, 35, value=18, step=1, label="合成雜訊標準差 σ（僅去雜訊模式生效）", visible=False)
                     tp_run_btn = gr.Button("執行時間域處理實驗", variant="primary")
 
                 with gr.Column(scale=7, elem_classes=["canvas-panel"]):
@@ -936,6 +930,7 @@ def build_tab06_video():
     # ==================== 事件綁定 ====================
     vid_demo_btn.click(fn=generate_demo_video, inputs=[vid_demo_dd], outputs=[vid_in])
     vid_in.change(fn=_update_start_slider, inputs=[vid_in], outputs=[vid_start])
+    vid_rc_en.change(fn=lambda en: gr.update(visible=bool(en)), inputs=[vid_rc_en], outputs=[vid_target_kbps])
     vid_run_btn.click(
         fn=run_video_gop_codec,
         inputs=[
@@ -943,7 +938,7 @@ def build_tab06_video():
             vid_algo, vid_sr, vid_half_pel, vid_chroma_mc, vid_scene_cut, vid_rc_en, vid_target_kbps,
         ],
         outputs=[vid_rec_out, vid_mv_out, vid_chart_out, vid_md],
-    )
+    ).then(fn=lambda: gr.Info("視訊 GOP 編解碼完成"))
 
     me_demo_btn.click(fn=generate_demo_video, inputs=[me_demo_dd], outputs=[me_vid_in])
     me_vid_in.change(fn=_update_me_slider, inputs=[me_vid_in], outputs=[me_frame_idx])
@@ -951,11 +946,16 @@ def build_tab06_video():
         fn=run_video_frame_me,
         inputs=[me_vid_in, me_frame_idx, me_ref_offset, me_algo, me_block_size, me_sr, me_metric, me_half_pel, me_blk_r, me_blk_c],
         outputs=[me_mv_out, me_pred_out, me_raw_diff_out, me_dfd_out, me_surf_out, me_md],
-    )
+    ).then(fn=lambda: gr.Info("動態估測與搜尋路徑分析完成"))
 
     tp_demo_btn.click(fn=generate_demo_video, inputs=[tp_demo_dd], outputs=[tp_vid_in])
+    tp_mode.change(
+        fn=lambda mode: gr.update(visible="去雜訊" in str(mode)),
+        inputs=[tp_mode],
+        outputs=[tp_noise],
+    )
     tp_run_btn.click(
         fn=run_temporal_processing,
         inputs=[tp_vid_in, tp_mode, tp_noise],
         outputs=[tp_vid_out, tp_compare_out, tp_md],
-    )
+    ).then(fn=lambda: gr.Info("時間域處理實驗完成"))

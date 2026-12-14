@@ -459,26 +459,31 @@ def run_real_codec_sweep(image):
 # =====================================================================
 # Tab 04 UI Assembly
 # =====================================================================
-def build_tab04(shared_img_state):
+def build_tab04(shared_img_state, init_img=None):
     """建置 04 轉換編碼與 JPEG 頁（左控制、右畫布）。"""
+    init_orig = normalize_rgb(init_img) if init_img is not None else None
+
     def _pull(shared):
-        return (shared, "[OK] 已載入全域共用影像。") if shared is not None else (gr.update(), "全域共用區目前為空。")
+        return (shared, "✅ 已載入全域共用影像。") if shared is not None else (gr.update(), "全域共用區目前為空。")
 
     def _push(img):
-        return (normalize_rgb(img), "[OK] 已設為全域共用影像。") if img is not None else (gr.update(), "目前無影像可推送。")
+        if img is None:
+            return gr.update(), "目前無影像可推送。"
+        gr.Info("已設為全域共用圖並同步至各模組")
+        return normalize_rgb(img), "✅ 已設為全域共用影像，並自動同步至各模組。"
 
     with gr.Tabs():
         # ==================== 子頁 1: 正交轉換與 KLT/PCA ====================
         with gr.Tab("正交轉換編碼 (DCT / KLT / WHT / Haar)"):
             with gr.Row(equal_height=False):
-                with gr.Column(scale=4, min_width=320, elem_classes=["ctrl-panel"]):
-                    tc_img_in = gr.Image(label="輸入影像 (256×256)", type="numpy", height=190)
-                    with gr.Row():
+                with gr.Column(scale=5, min_width=340, elem_classes=["ctrl-panel"]):
+                    tc_img_in = gr.Image(value=init_orig, label="輸入影像 (256×256)", type="numpy", height=190)
+                    with gr.Row(elem_classes=["align-bottom-row"]):
                         tc_sample_dd = gr.Dropdown(choices=SAMPLE_IMAGE_CHOICES, value="綜合測試圖", label="標準測試圖", scale=3)
-                        tc_sample_btn = gr.Button("載入", size="sm", scale=1)
+                        tc_sample_btn = gr.Button("載入測試圖", variant="secondary", scale=2)
                     with gr.Row():
-                        tc_pull_btn = gr.Button("讀取共用圖", size="sm")
-                        tc_push_btn = gr.Button("設為共用圖", size="sm")
+                        tc_pull_btn = gr.Button("讀取共用圖", variant="secondary")
+                        tc_push_btn = gr.Button("設為共用圖", variant="secondary")
                     tc_sync_md = gr.Markdown("")
 
                     tc_type = gr.Radio(
@@ -503,13 +508,12 @@ def build_tab04(shared_img_state):
                         value="JPEG 量化表模式",
                         label="係數壓縮策略",
                     )
-                    tc_jpeg_q = gr.Slider(1, 100, value=30, step=1, label="JPEG 品質因子 Q")
-                    with gr.Row():
-                        tc_keep_k = gr.Slider(1, 64, value=10, step=1, label="Zonal 保留數 K")
-                        tc_thresh = gr.Slider(0, 120, value=15, step=1, label="Threshold 門檻 T")
+                    tc_jpeg_q = gr.Slider(1, 100, value=30, step=1, label="JPEG 品質因子 Q", visible=True)
+                    tc_keep_k = gr.Slider(1, 64, value=10, step=1, label="Zonal 保留數 K", visible=False)
+                    tc_thresh = gr.Slider(0, 120, value=15, step=1, label="Threshold 門檻 T", visible=False)
                     tc_run_btn = gr.Button("執行轉換編碼與能量分析", variant="primary")
-                    tc_export_btn = gr.Button("匯出本頁報告 (ZIP)", variant="secondary", size="sm")
-                    tc_export_file = gr.File(label="下載報告", interactive=False)
+                    tc_export_btn = gr.Button("匯出本頁報告 (ZIP)", variant="secondary")
+                    tc_export_file = gr.File(label="下載報告", interactive=False, visible=False)
 
                 with gr.Column(scale=7, elem_classes=["canvas-panel"]):
                     tc_md = gr.Markdown("執行後可同台比較 **KLT / DCT / WHT / Haar** 的基底形狀、能量集中曲線與區塊效應。")
@@ -525,14 +529,14 @@ def build_tab04(shared_img_state):
         # ==================== 子頁 2: 逐步係數重建 ====================
         with gr.Tab("逐步加入係數重建 (Progressive Zigzag / KLT)"):
             with gr.Row(equal_height=False):
-                with gr.Column(scale=4, min_width=320, elem_classes=["ctrl-panel"]):
-                    pg_img_in = gr.Image(label="輸入影像 (256×256)", type="numpy", height=190)
-                    with gr.Row():
+                with gr.Column(scale=5, min_width=340, elem_classes=["ctrl-panel"]):
+                    pg_img_in = gr.Image(value=init_orig, label="輸入影像 (256×256)", type="numpy", height=190)
+                    with gr.Row(elem_classes=["align-bottom-row"]):
                         pg_sample_dd = gr.Dropdown(choices=SAMPLE_IMAGE_CHOICES, value="類人像平滑紋理 (Portrait-like)", label="標準測試圖", scale=3)
-                        pg_sample_btn = gr.Button("載入", size="sm", scale=1)
+                        pg_sample_btn = gr.Button("載入測試圖", variant="secondary", scale=2)
                     with gr.Row():
-                        pg_pull_btn = gr.Button("讀取共用圖", size="sm")
-                        pg_push_btn = gr.Button("設為共用圖", size="sm")
+                        pg_pull_btn = gr.Button("讀取共用圖", variant="secondary")
+                        pg_push_btn = gr.Button("設為共用圖", variant="secondary")
                     pg_sync_md = gr.Markdown("")
 
                     pg_type = gr.Radio(
@@ -540,7 +544,7 @@ def build_tab04(shared_img_state):
                         value="2D-DCT (離散餘弦轉換)",
                         label="轉換類型 (8×8 區塊)",
                     )
-                    pg_k = gr.Slider(1, 64, value=6, step=1, label="累積保留前 K 項係數 (即時拖曳觀察)")
+                    pg_k = gr.Slider(1, 64, value=6, step=1, label="累積保留前 K 項係數（放開滑桿即更新）")
                     pg_run_btn = gr.Button("生成漸進重建比較", variant="primary")
 
                 with gr.Column(scale=7, elem_classes=["canvas-panel"]):
@@ -552,14 +556,14 @@ def build_tab04(shared_img_state):
         # ==================== 子頁 3: 真實 JPEG / WebP 批次掃描 ====================
         with gr.Tab("真實 JPEG / WebP 對照與批次掃描 (Q=5..95)"):
             with gr.Row(equal_height=False):
-                with gr.Column(scale=4, min_width=320, elem_classes=["ctrl-panel"]):
-                    rc_img_in = gr.Image(label="輸入彩色影像 (256×256)", type="numpy", height=200)
-                    with gr.Row():
+                with gr.Column(scale=5, min_width=340, elem_classes=["ctrl-panel"]):
+                    rc_img_in = gr.Image(value=init_orig, label="輸入彩色影像 (256×256)", type="numpy", height=200)
+                    with gr.Row(elem_classes=["align-bottom-row"]):
                         rc_sample_dd = gr.Dropdown(choices=SAMPLE_IMAGE_CHOICES, value="綜合測試圖", label="標準測試圖", scale=3)
-                        rc_sample_btn = gr.Button("載入", size="sm", scale=1)
+                        rc_sample_btn = gr.Button("載入測試圖", variant="secondary", scale=2)
                     with gr.Row():
-                        rc_pull_btn = gr.Button("讀取共用圖", size="sm")
-                        rc_push_btn = gr.Button("設為共用圖", size="sm")
+                        rc_pull_btn = gr.Button("讀取共用圖", variant="secondary")
+                        rc_push_btn = gr.Button("設為共用圖", variant="secondary")
                     rc_sync_md = gr.Markdown("")
                     rc_run_btn = gr.Button("執行 Q=5..95 批次壓縮掃描", variant="primary")
 
@@ -576,9 +580,26 @@ def build_tab04(shared_img_state):
         fn=run_transform_coding,
         inputs=[tc_img_in, tc_type, tc_block_size, tc_mode, tc_keep_k, tc_thresh, tc_jpeg_q, tc_color_mode],
         outputs=[tc_rec_out, tc_err_out, tc_spec_orig_out, tc_spec_mod_out, tc_basis_out, tc_energy_out, tc_md],
-    )
+    ).then(fn=lambda: gr.Info("轉換編碼完成"))
+    def _toggle_tc_mode(mode):
+        return (
+            gr.update(visible=mode == "JPEG 量化表模式"),
+            gr.update(visible=mode == "區域保留 (Zonal Zigzag 前 K 項)"),
+            gr.update(visible=mode == "門檻值修剪 (Threshold Coding)"),
+        )
+
+    tc_mode.change(fn=_toggle_tc_mode, inputs=[tc_mode], outputs=[tc_jpeg_q, tc_keep_k, tc_thresh])
+
+    def _export_tc(r, e, b, en, md):
+        if r is None:
+            gr.Warning("請先執行實驗再匯出報告")
+            return gr.update(value=None, visible=False)
+        path = export_zip_report("tab04_transform", {"reconstructed": r, "error": e, "basis": b, "energy_compaction": en}, md)
+        gr.Info("實驗報告已打包完成，請點擊下方下載")
+        return gr.update(value=path, visible=True)
+
     tc_export_btn.click(
-        fn=lambda r, e, b, en, md: export_zip_report("tab04_transform", {"reconstructed": r, "error": e, "basis": b, "energy_compaction": en}, md) if r is not None else None,
+        fn=_export_tc,
         inputs=[tc_rec_out, tc_err_out, tc_basis_out, tc_energy_out, tc_md],
         outputs=[tc_export_file],
     )
@@ -586,10 +607,12 @@ def build_tab04(shared_img_state):
     pg_sample_btn.click(fn=generate_sample_image, inputs=[pg_sample_dd], outputs=[pg_img_in])
     pg_pull_btn.click(fn=_pull, inputs=[shared_img_state], outputs=[pg_img_in, pg_sync_md])
     pg_push_btn.click(fn=_push, inputs=[pg_img_in], outputs=[shared_img_state, pg_sync_md])
-    pg_run_btn.click(fn=run_progressive_reconstruction, inputs=[pg_img_in, pg_type, pg_k], outputs=[pg_cur_out, pg_strip_out, pg_md])
+    pg_run_btn.click(fn=run_progressive_reconstruction, inputs=[pg_img_in, pg_type, pg_k], outputs=[pg_cur_out, pg_strip_out, pg_md]).then(fn=lambda: gr.Info("漸進重建完成"))
     pg_k.release(fn=run_progressive_reconstruction, inputs=[pg_img_in, pg_type, pg_k], outputs=[pg_cur_out, pg_strip_out, pg_md])
 
     rc_sample_btn.click(fn=generate_sample_image, inputs=[rc_sample_dd], outputs=[rc_img_in])
     rc_pull_btn.click(fn=_pull, inputs=[shared_img_state], outputs=[rc_img_in, rc_sync_md])
     rc_push_btn.click(fn=_push, inputs=[rc_img_in], outputs=[shared_img_state, rc_sync_md])
-    rc_run_btn.click(fn=run_real_codec_sweep, inputs=[rc_img_in], outputs=[rc_plot_out, rc_preview_out, rc_table_md])
+    rc_run_btn.click(fn=run_real_codec_sweep, inputs=[rc_img_in], outputs=[rc_plot_out, rc_preview_out, rc_table_md]).then(fn=lambda: gr.Info("JPEG / WebP 批次掃描完成"))
+
+    return [tc_img_in, pg_img_in, rc_img_in]

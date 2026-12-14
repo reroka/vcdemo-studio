@@ -1,5 +1,8 @@
 import heapq
 import math
+from decimal import Decimal, getcontext
+
+getcontext().prec = 50
 import gradio as gr
 import cv2
 import numpy as np
@@ -34,6 +37,24 @@ WM_ALGO_CHOICES = [
     "DWT 子帶法 (1 層 Haar LH1)",
     "QIM 量化索引調變 (DCT 中頻)",
 ]
+
+VISIBLE_POS_CHOICES = [
+    "滿版斜向平鋪 (Tiled)",
+    "右下角 (Bottom-Right)",
+    "左下角 (Bottom-Left)",
+    "右上角 (Top-Right)",
+    "左上角 (Top-Left)",
+    "正中央 (Center)",
+]
+
+VISIBLE_COLOR_MAP = {
+    "純白": (255, 255, 255),
+    "深黑": (15, 23, 42),
+    "亮灰": (203, 213, 225),
+    "警示紅": (239, 68, 68),
+    "科技藍": (37, 99, 235),
+    "琥珀黃": (245, 158, 11),
+}
 
 ATTACK_CHOICES = [
     "無攻擊（直接擷取）",
@@ -108,23 +129,27 @@ def rlc_bitplane_stats(gray_u8):
 
 
 def arithmetic_coding_trace(seq_vals, freq_map, total_n):
-    """計算靜態算術編碼精確區間縮小歷程（取前 8 個像素示範）與整圖理論位元數。"""
+    """計算靜態算術編碼精確區間縮小歷程（取前 8 個像素示範）與整圖理論位元數。
+
+    區間運算使用 Decimal（50 位精度），避免 float64 下溢把極小區間寬度顯示成 0。
+    """
     syms = sorted(freq_map.keys())
+    tot_d = Decimal(int(total_n))
     cum = {}
-    acc = 0.0
+    acc = Decimal(0)
     for s in syms:
-        p = freq_map[s] / total_n
+        p = Decimal(int(freq_map[s])) / tot_d
         cum[s] = (acc, acc + p)
         acc += p
 
-    lo, hi = 0.0, 1.0
+    lo, hi = Decimal(0), Decimal(1)
     trace_rows = []
     for idx, sym in enumerate(seq_vals[:8]):
         rng = hi - lo
         c_lo, c_hi = cum[int(sym)]
         hi = lo + rng * c_hi
         lo = lo + rng * c_lo
-        trace_rows.append((idx + 1, int(sym), c_hi - c_lo, lo, hi, hi - lo))
+        trace_rows.append((idx + 1, int(sym), float(c_hi - c_lo), lo, hi, hi - lo))
 
     # 整圖靜態算術編碼實際碼長（含 +2 bit 結束位元開銷）
     neg_log2_sum = sum(cnt * (-math.log2(cnt / total_n)) for cnt in freq_map.values())
@@ -265,6 +290,7 @@ def run_entropy_lab(image, jpeg_q):
     for val, cnt in top_syms:
         detail_lines.append(f"| `{val}` | {cnt} | `{cnt / total_px:.4f}` | `{codes_raw[val]}` | {len(codes_raw[val])} |")
 
+    gr.Info("熵編碼比較完成")
     return canvas, summary_md, "\n".join(detail_lines)
 
 
@@ -349,6 +375,7 @@ def run_rd_curve(image):
         f"| **Wavelet CDF 9/7** | {nearest_psnr(wv_pts, 1.0)} | {nearest_psnr(wv_pts, 2.0)} | {nearest_psnr(wv_pts, 4.0)} |\n\n"
         "> **取點基準說明**：PCM / Lloyd-Max 橫軸為固定位元數；8×8 DCT 掃描 JPEG 品質表 `Q` 並計算量化係數零階熵；Wavelet 掃描 Dead-Zone 步階 `Δ` 並計算係數零階熵。三類橫軸定義略有差異，主要用於呈現轉換編碼與純量量化間的趨勢差距。"
     )
+    gr.Info("R-D 率失真曲線繪製完成")
     return canvas, md
 
 
@@ -546,6 +573,7 @@ def run_embed(host_img, wm_img, wm_algo, key, alpha, color_mode):
 
     psnr = calc_psnr(orig_ref, g_out)
     ssim = calc_ssim(orig_ref, g_out)
+    gr.Info("浮水印嵌入完成")
     info = f"**嵌入完成（{wm_algo}）** ｜ **PSNR**：`{psnr:.2f} dB` ｜ **SSIM**：`{ssim:.4f}` ｜ **Key**：`{int(key)}` ｜ **強度 α**：`{float(alpha):.1f}`"
     return g_out, w_bin * 255, wp * 255, vis_spectrum(F), vis_spectrum(B), vis_spectrum(B_mod), vis_spectrum(G), orig_ref, info, w_bin
 
@@ -564,6 +592,7 @@ def run_extract(wm_host_img, wm_algo, key, alpha, color_mode, attack_type, orig_
     if orig_w_bin is not None:
         nc, acc = calc_nc_and_acc(orig_w_bin, wr_ext)
         status += f" ｜ **位元還原率**：`{acc:.2f}%` ｜ **相關係數 NC**：**`{nc:.4f}`**"
+    gr.Info("浮水印盲擷取完成")
     return wr_ext * 255, wp_ext * 255, vis_spectrum(B_ext), vis_spectrum(G), fr_out, status
 
 
@@ -644,7 +673,7 @@ def run_robustness_sweep(host_img, wm_img, key, alpha):
     _draw_panel(362, "Gaussian Noise sigma vs. NC", noise_sigs, results_noise)
 
     lines = [
-        f"### 浮水印三演算法強健度自動掃描（嵌入強度 `α={float(alpha):.1f}`，Key=`{int(key)}`）",
+        f"### 浮水印三演算法強韌性自動掃描（嵌入強度 `α={float(alpha):.1f}`，Key=`{int(key)}`）",
         "| 演算法 | 嵌入後畫質 PSNR | JPEG Q=50 NC | JPEG Q=30 NC | 高斯雜訊 σ=10 NC | 高斯雜訊 σ=22 NC |",
         "| :--- | :---: | :---: | :---: | :---: | :---: |",
     ]
@@ -652,31 +681,181 @@ def run_robustness_sweep(host_img, wm_img, key, alpha):
         lines.append(
             f"| **{algo}** | `{psnr_map[algo]:.2f} dB` | `{results_jpeg[algo][3]:.4f}` | `{results_jpeg[algo][4]:.4f}` | `{results_noise[algo][3]:.4f}` | `{results_noise[algo][5]:.4f}` |"
         )
+    gr.Info("強韌性曲線掃描完成")
     return canvas, "\n".join(lines)
+
+
+
+# =====================================================================
+# Part 3.5: Visible Watermark (文字 / Logo，可見浮水印)
+# =====================================================================
+def _rotate_rgba(rgba, angle_deg):
+    """旋轉 RGBA 印章並擴大畫布，邊界保持透明。"""
+    if abs(float(angle_deg)) < 0.5:
+        return rgba
+    h, w = rgba.shape[:2]
+    center = (w / 2.0, h / 2.0)
+    mat = cv2.getRotationMatrix2D(center, float(angle_deg), 1.0)
+    cos_a = abs(mat[0, 0])
+    sin_a = abs(mat[0, 1])
+    new_w = int(h * sin_a + w * cos_a)
+    new_h = int(h * cos_a + w * sin_a)
+    mat[0, 2] += new_w / 2.0 - center[0]
+    mat[1, 2] += new_h / 2.0 - center[1]
+    return cv2.warpAffine(
+        rgba, mat, (new_w, new_h),
+        flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0),
+    )
+
+
+def _make_text_stamp(text, font_scale, color_rgb):
+    """把文字渲染成 RGBA 印章（alpha 為文字遮罩）。"""
+    text = (text or "").strip() or "VCDemo Studio"
+    scale = max(0.4, float(font_scale))
+    thick = max(1, round(scale * 2))
+    (tw, th), baseline = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, thick)
+    pad = max(8, round(scale * 10))
+    mask = np.zeros((th + baseline + pad * 2, tw + pad * 2), dtype=np.uint8)
+    cv2.putText(
+        mask, text, (pad, pad + th), cv2.FONT_HERSHEY_SIMPLEX,
+        scale, 255, thick, cv2.LINE_AA,
+    )
+    stamp = np.zeros((mask.shape[0], mask.shape[1], 4), dtype=np.uint8)
+    stamp[:, :, 0], stamp[:, :, 1], stamp[:, :, 2] = color_rgb
+    stamp[:, :, 3] = mask
+    return stamp
+
+
+def _make_logo_stamp(logo_img, target_w, remove_white_bg=True):
+    """把 Logo 圖片轉成 RGBA 印章；未上傳時使用內建 DIP Logo。"""
+    if logo_img is None:
+        gray = generate_default_logo()
+        alpha = np.where(gray < 220, 255, 0).astype(np.uint8)
+        rgb = cv2.cvtColor(gray, cv2.COLOR_GRAY2RGB)
+    elif logo_img.ndim == 2:
+        gray = logo_img.astype(np.uint8)
+        alpha = np.where(gray < 235, 255, 0).astype(np.uint8) if remove_white_bg else np.full(gray.shape, 255, dtype=np.uint8)
+        rgb = cv2.cvtColor(gray, cv2.COLOR_GRAY2RGB)
+    elif logo_img.shape[2] == 4:
+        rgb = logo_img[:, :, :3].astype(np.uint8)
+        alpha = logo_img[:, :, 3].astype(np.uint8)
+    else:
+        rgb = normalize_rgb(logo_img)
+        gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+        alpha = np.where(gray < 235, 255, 0).astype(np.uint8) if remove_white_bg else np.full(gray.shape, 255, dtype=np.uint8)
+
+    h, w = rgb.shape[:2]
+    target_w = max(24, int(target_w))
+    target_h = max(24, round(h * target_w / max(w, 1)))
+    rgb = cv2.resize(rgb, (target_w, target_h), interpolation=cv2.INTER_AREA)
+    alpha = cv2.resize(alpha, (target_w, target_h), interpolation=cv2.INTER_AREA)
+    return np.dstack([rgb, alpha]).astype(np.uint8)
+
+
+def _blend_stamp(dst_rgb, stamp_rgba, x0, y0, opacity):
+    """把 RGBA 印章以指定透明度混合到目標影像的 (x0, y0) 位置（自動裁切邊界）。"""
+    h, w = dst_rgb.shape[:2]
+    sh, sw = stamp_rgba.shape[:2]
+    x1, y1 = max(0, x0), max(0, y0)
+    x2, y2 = min(w, x0 + sw), min(h, y0 + sh)
+    if x2 <= x1 or y2 <= y1:
+        return dst_rgb
+    sx1, sy1 = x1 - x0, y1 - y0
+    patch = stamp_rgba[sy1:sy1 + (y2 - y1), sx1:sx1 + (x2 - x1)].astype(np.float32)
+    a = (patch[:, :, 3:4] / 255.0) * float(opacity)
+    dst_rgb[y1:y2, x1:x2] = np.clip(
+        patch[:, :, :3] * a + dst_rgb[y1:y2, x1:x2].astype(np.float32) * (1.0 - a),
+        0, 255,
+    ).astype(np.uint8)
+    return dst_rgb
+
+
+def run_visible_watermark(host_img, wm_type, text_str, logo_img, remove_white,
+                          pos_mode, opacity, size_pct, angle_deg, color_name, tile_gap):
+    """可見浮水印：文字或 Logo，支援滿版斜向平鋪與四角／中央定位，保留原始解析度。"""
+    if host_img is None:
+        return None, "請先上傳影像或載入測試圖。"
+    orig = normalize_rgb(host_img)
+    out = orig.copy()
+    h, w = orig.shape[:2]
+
+    if wm_type == "圖片 Logo":
+        stamp = _make_logo_stamp(logo_img, target_w=round(w * float(size_pct) / 100.0),
+                                 remove_white_bg=bool(remove_white))
+        type_label = "圖片 Logo"
+    else:
+        font_scale = max(0.45, (w / 420.0) * (float(size_pct) / 22.0))
+        stamp = _make_text_stamp(text_str, font_scale, VISIBLE_COLOR_MAP.get(color_name, (255, 255, 255)))
+        type_label = f"文字「{(text_str or '').strip() or 'VCDemo Studio'}」"
+
+    stamp = _rotate_rgba(stamp, angle_deg)
+    sh, sw = stamp.shape[:2]
+    margin = max(10, int(min(h, w) * 0.04))
+
+    if pos_mode == "滿版斜向平鋪 (Tiled)":
+        step_x = max(24, sw + int(tile_gap))
+        step_y = max(24, sh + int(tile_gap))
+        row = 0
+        y = -sh // 2
+        while y < h + sh // 2:
+            x = -sw // 2 + (step_x // 2 if row % 2 else 0)
+            while x < w + sw // 2:
+                out = _blend_stamp(out, stamp, x, y, opacity)
+                x += step_x
+            y += step_y
+            row += 1
+    else:
+        positions = {
+            "右下角 (Bottom-Right)": (w - sw - margin, h - sh - margin),
+            "左下角 (Bottom-Left)": (margin, h - sh - margin),
+            "右上角 (Top-Right)": (w - sw - margin, margin),
+            "左上角 (Top-Left)": (margin, margin),
+            "正中央 (Center)": ((w - sw) // 2, (h - sh) // 2),
+        }
+        x0, y0 = positions.get(pos_mode, positions["右下角 (Bottom-Right)"])
+        out = _blend_stamp(out, stamp, x0, y0, opacity)
+
+    psnr = calc_psnr(orig, out)
+    ssim = calc_ssim(orig, out)
+    md = (
+        f"**可見浮水印完成** ｜ 類型：{type_label} ｜ 位置：`{pos_mode}` ｜ "
+        f"透明度：`{float(opacity) * 100:.0f}%` ｜ 比例：`{float(size_pct):.0f}%` ｜ "
+        f"旋轉：`{float(angle_deg):.0f}°`\n\n"
+        f"**PSNR**：`{fmt_psnr(psnr)}` ｜ **SSIM**：`{ssim:.4f}`\n\n"
+        "> 可見浮水印以肉眼辨識版權為主，畫質數值通常低於不可見的 DCT 浮水印；"
+        "右上角可直接下載 PNG。"
+    )
+    gr.Info("可見浮水印完成")
+    return out, md
 
 
 # =====================================================================
 # Part 4: UI Builders for Tab 07 (Entropy & R-D) and Tab 08 (Watermark)
 # =====================================================================
-def build_tab07_entropy_rd(shared_img_state):
+def build_tab07_entropy_rd(shared_img_state, init_img=None):
     """建置 07 熵編碼與 R-D 率失真曲線頁。"""
+    init_orig = normalize_rgb(init_img) if init_img is not None else None
+
     def _pull(shared):
-        return (shared, "[OK] 已載入全域共用影像。") if shared is not None else (gr.update(), "全域共用區目前為空。")
+        return (shared, "✅ 已載入全域共用影像。") if shared is not None else (gr.update(), "全域共用區目前為空。")
 
     def _push(img):
-        return (normalize_rgb(img), "[OK] 已設為全域共用影像。") if img is not None else (gr.update(), "目前無影像可推送。")
+        if img is None:
+            return gr.update(), "目前無影像可推送。"
+        gr.Info("已設為全域共用圖並同步至各模組")
+        return normalize_rgb(img), "✅ 已設為全域共用影像，並自動同步至各模組。"
 
     with gr.Tabs():
         with gr.Tab("熵編碼實驗室 (Huffman / 算術 / Golomb-Rice / RLC / JPEG)"):
             with gr.Row(equal_height=False):
-                with gr.Column(scale=4, min_width=320, elem_classes=["ctrl-panel"]):
-                    ent_img_in = gr.Image(label="輸入影像 (256×256 灰階)", type="numpy", height=200)
-                    with gr.Row():
+                with gr.Column(scale=5, min_width=340, elem_classes=["ctrl-panel"]):
+                    ent_img_in = gr.Image(value=init_orig, label="輸入影像 (256×256 灰階)", type="numpy", height=200)
+                    with gr.Row(elem_classes=["align-bottom-row"]):
                         ent_sample_dd = gr.Dropdown(choices=SAMPLE_IMAGE_CHOICES, value="綜合測試圖", label="標準測試圖", scale=3)
-                        ent_sample_btn = gr.Button("載入", size="sm", scale=1)
+                        ent_sample_btn = gr.Button("載入測試圖", variant="secondary", scale=2)
                     with gr.Row():
-                        ent_pull_btn = gr.Button("讀取共用圖", size="sm")
-                        ent_push_btn = gr.Button("設為共用圖", size="sm")
+                        ent_pull_btn = gr.Button("讀取共用圖", variant="secondary")
+                        ent_push_btn = gr.Button("設為共用圖", variant="secondary")
                     ent_sync_md = gr.Markdown("")
 
                     ent_jpeg_q = gr.Slider(5, 95, value=50, step=5, label="JPEG (run, size) 模擬品質 Q")
@@ -689,18 +868,18 @@ def build_tab07_entropy_rd(shared_img_state):
 
         with gr.Tab("R-D 率失真曲線比較 (PCM / Lloyd-Max / DCT / Wavelet)"):
             with gr.Row(equal_height=False):
-                with gr.Column(scale=4, min_width=320, elem_classes=["ctrl-panel"]):
-                    rd_img_in = gr.Image(label="輸入影像 (256×256)", type="numpy", height=210)
-                    with gr.Row():
+                with gr.Column(scale=5, min_width=340, elem_classes=["ctrl-panel"]):
+                    rd_img_in = gr.Image(value=init_orig, label="輸入影像 (256×256)", type="numpy", height=210)
+                    with gr.Row(elem_classes=["align-bottom-row"]):
                         rd_sample_dd = gr.Dropdown(choices=SAMPLE_IMAGE_CHOICES, value="綜合測試圖", label="標準測試圖", scale=3)
-                        rd_sample_btn = gr.Button("載入", size="sm", scale=1)
+                        rd_sample_btn = gr.Button("載入測試圖", variant="secondary", scale=2)
                     with gr.Row():
-                        rd_pull_btn = gr.Button("讀取共用圖", size="sm")
-                        rd_push_btn = gr.Button("設為共用圖", size="sm")
+                        rd_pull_btn = gr.Button("讀取共用圖", variant="secondary")
+                        rd_push_btn = gr.Button("設為共用圖", variant="secondary")
                     rd_sync_md = gr.Markdown("")
                     rd_run_btn = gr.Button("生成四演算法 R-D 率失真曲線", variant="primary")
-                    rd_export_btn = gr.Button("匯出 R-D 報告 (ZIP)", variant="secondary", size="sm")
-                    rd_export_file = gr.File(label="下載報告", interactive=False)
+                    rd_export_btn = gr.Button("匯出 R-D 報告 (ZIP)", variant="secondary")
+                    rd_export_file = gr.File(label="下載報告", interactive=False, visible=False)
 
                 with gr.Column(scale=7, elem_classes=["canvas-panel"]):
                     rd_plot_out = gr.Image(label="PSNR (dB) vs. Estimated Bitrate (bpp)", interactive=False, format="png")
@@ -715,42 +894,55 @@ def build_tab07_entropy_rd(shared_img_state):
     rd_pull_btn.click(fn=_pull, inputs=[shared_img_state], outputs=[rd_img_in, rd_sync_md])
     rd_push_btn.click(fn=_push, inputs=[rd_img_in], outputs=[shared_img_state, rd_sync_md])
     rd_run_btn.click(fn=run_rd_curve, inputs=[rd_img_in], outputs=[rd_plot_out, rd_table_md])
+    def _export_rd(p, md):
+        if p is None:
+            gr.Warning("請先執行實驗再匯出報告")
+            return gr.update(value=None, visible=False)
+        path = export_zip_report("tab07_rd", {"rd_curve": p}, md)
+        gr.Info("實驗報告已打包完成，請點擊下方下載")
+        return gr.update(value=path, visible=True)
+
     rd_export_btn.click(
-        fn=lambda p, md: export_zip_report("tab07_rd", {"rd_curve": p}, md) if p is not None else None,
+        fn=_export_rd,
         inputs=[rd_plot_out, rd_table_md],
         outputs=[rd_export_file],
     )
 
+    return [ent_img_in, rd_img_in]
 
-def build_tab08_watermark(shared_img_state):
-    """建置 08 數位浮水印頁（DCT / DWT / QIM 嵌入、盲擷取與強健度曲線掃描）。"""
+
+def build_tab08_watermark(shared_img_state, init_img=None):
+    """建置 08 數位浮水印頁（DCT / DWT / QIM 嵌入、盲擷取與強韌性曲線掃描）。"""
     orig_w_state = gr.State(None)
+    init_orig = normalize_rgb(init_img) if init_img is not None else None
 
     def _pull(shared):
-        return (shared, "[OK] 已載入全域共用影像。") if shared is not None else (gr.update(), "全域共用區目前為空。")
+        return (shared, "✅ 已載入全域共用影像。") if shared is not None else (gr.update(), "全域共用區目前為空。")
 
     def _push(img):
-        return (normalize_rgb(img), "[OK] 已設為全域共用影像。") if img is not None else (gr.update(), "目前無影像可推送。")
+        if img is None:
+            return gr.update(), "目前無影像可推送。"
+        gr.Info("已設為全域共用圖並同步至各模組")
+        return normalize_rgb(img), "✅ 已設為全域共用影像，並自動同步至各模組。"
 
     with gr.Tabs():
         # ==================== 子頁 1: 浮水印嵌入 ====================
         with gr.Tab("1. 浮水印嵌入 (Embedding)"):
             with gr.Row(equal_height=False):
-                with gr.Column(scale=4, min_width=320, elem_classes=["ctrl-panel"]):
-                    host_in = gr.Image(label="原圖 f(x,y)（自動縮放 256×256）", type="numpy", height=185)
-                    with gr.Row():
+                with gr.Column(scale=5, min_width=340, elem_classes=["ctrl-panel"]):
+                    host_in = gr.Image(value=init_orig, label="原圖 f(x,y)（自動縮放 256×256）", type="numpy", height=185)
+                    with gr.Row(elem_classes=["align-bottom-row"]):
                         wm_sample_dd = gr.Dropdown(choices=SAMPLE_IMAGE_CHOICES, value="綜合測試圖", label="標準測試圖", scale=3)
-                        wm_sample_btn = gr.Button("載入", size="sm", scale=1)
+                        wm_sample_btn = gr.Button("載入測試圖", variant="secondary", scale=2)
                     with gr.Row():
-                        wm_pull_btn = gr.Button("讀取共用圖", size="sm")
-                        wm_push_btn = gr.Button("設為共用圖", size="sm")
+                        wm_pull_btn = gr.Button("讀取共用圖", variant="secondary")
+                        wm_push_btn = gr.Button("設為共用圖", variant="secondary")
                     wm_sync_md = gr.Markdown("")
 
-                    wm_in = gr.Image(label="浮水印 Logo w(x,y)（選填，預設內建 128×128 DIP Logo）", type="numpy", height=130)
+                    wm_in = gr.Image(label="浮水印 Logo w(x,y)（選填，預設內建 128×128 DIP Logo）", type="numpy", height=125)
                     wm_algo_embed = gr.Radio(choices=WM_ALGO_CHOICES, value=WM_ALGO_CHOICES[0], label="浮水印演算法")
-                    with gr.Row():
-                        key_embed = gr.Number(value=2026, precision=0, label="置亂密鑰 Key")
-                        alpha_slider = gr.Slider(2, 50, value=15, step=1, label="嵌入強度 α")
+                    key_embed = gr.Number(value=2026, precision=0, label="置亂密鑰 Key")
+                    alpha_slider = gr.Slider(2, 50, value=15, step=1, label="嵌入強度 α")
                     mode_embed = gr.Radio(
                         choices=["灰階（投影片標準 256×256）", "彩色保留模式（於 Y 明度層嵌入）"],
                         value="灰階（投影片標準 256×256）",
@@ -764,7 +956,7 @@ def build_tab08_watermark(shared_img_state):
                     with gr.Row():
                         f_resized_out = gr.Image(label="原圖 f(x,y) (256×256)", interactive=False, format="png")
                         g_out = gr.Image(label="含浮水印結果 g(x,y)（建議下載 PNG）", interactive=False, format="png")
-                    with gr.Accordion("查看各步驟中間圖（Permute / Transform / Reduce / Adjust / Embed）", open=True):
+                    with gr.Accordion("查看各步驟中間圖（Permute / Transform / Reduce / Adjust / Embed）", open=False):
                         with gr.Row():
                             w_vis = gr.Image(label="w(x,y) 二值 Logo", interactive=False, format="png")
                             wp_vis = gr.Image(label="1. Permute -> wp", interactive=False, format="png")
@@ -777,18 +969,17 @@ def build_tab08_watermark(shared_img_state):
         # ==================== 子頁 2: 浮水印盲擷取與攻擊測試 ====================
         with gr.Tab("2. 盲擷取與多攻擊測試 (Extracting)"):
             with gr.Row(equal_height=False):
-                with gr.Column(scale=4, min_width=320, elem_classes=["ctrl-panel"]):
+                with gr.Column(scale=5, min_width=340, elem_classes=["ctrl-panel"]):
                     g_in = gr.Image(label="含浮水印圖片 g(x,y)（盲擷取，無需原圖）", type="numpy", height=200)
                     wm_algo_extract = gr.Radio(choices=WM_ALGO_CHOICES, value=WM_ALGO_CHOICES[0], label="對應演算法")
-                    with gr.Row():
-                        key_extract = gr.Number(value=2026, precision=0, label="還原密鑰 Key")
-                        alpha_extract = gr.Slider(2, 50, value=15, step=1, label="強度 α (QIM 需一致)")
+                    key_extract = gr.Number(value=2026, precision=0, label="還原密鑰 Key")
+                    alpha_extract = gr.Slider(2, 50, value=15, step=1, label="強度 α (QIM 需一致)")
                     mode_extract = gr.Radio(
                         choices=["灰階（投影片標準 256×256）", "彩色保留模式（於 Y 明度層嵌入）"],
                         value="灰階（投影片標準 256×256）",
                         label="色彩模式",
                     )
-                    attack_dd = gr.Dropdown(choices=ATTACK_CHOICES, value="無攻擊（直接擷取）", label="強健度攻擊模擬")
+                    attack_dd = gr.Dropdown(choices=ATTACK_CHOICES, value="無攻擊（直接擷取）", label="強韌性攻擊模擬")
                     extract_btn = gr.Button("執行浮水印盲擷取", variant="primary")
 
                 with gr.Column(scale=7, elem_classes=["canvas-panel"]):
@@ -796,30 +987,64 @@ def build_tab08_watermark(shared_img_state):
                     with gr.Row():
                         wr_out = gr.Image(label="反置亂還原 Logo -> Wr(x,y)", interactive=False, format="png")
                         fr_out = gr.Image(label="攻擊後重建宿主圖 fr(x,y)", interactive=False, format="png")
-                    with gr.Accordion("查看擷取中間步驟（Transform / Extract / Polarity）", open=True):
+                    with gr.Accordion("查看擷取中間步驟（Transform / Extract / Polarity）", open=False):
                         with gr.Row():
                             G_ext_vis = gr.Image(label="1. 轉換頻譜 G(u,v)", interactive=False, format="png")
                             B_ext_vis = gr.Image(label="2. 擷取係數 B'", interactive=False, format="png")
                             wp_ext_vis = gr.Image(label="3. 偵測位元 Wp'", interactive=False, format="png")
 
-        # ==================== 子頁 3: 強健度自動掃描曲線 ====================
-        with gr.Tab("3. 三演算法強健度曲線掃描 (Attack vs. NC)"):
+        # ==================== 子頁 3: 強韌性自動掃描曲線 ====================
+        with gr.Tab("3. 三演算法強韌性曲線掃描 (Attack vs. NC)"):
             with gr.Row(equal_height=False):
-                with gr.Column(scale=4, min_width=320, elem_classes=["ctrl-panel"]):
-                    sw_host_in = gr.Image(label="測試原圖 (256×256)", type="numpy", height=195)
-                    with gr.Row():
+                with gr.Column(scale=5, min_width=340, elem_classes=["ctrl-panel"]):
+                    sw_host_in = gr.Image(value=init_orig, label="測試原圖 (256×256)", type="numpy", height=195)
+                    with gr.Row(elem_classes=["align-bottom-row"]):
                         sw_sample_dd = gr.Dropdown(choices=SAMPLE_IMAGE_CHOICES, value="綜合測試圖", label="標準測試圖", scale=3)
-                        sw_sample_btn = gr.Button("載入", size="sm", scale=1)
-                    sw_pull_btn = gr.Button("讀取全域共用圖", size="sm")
-                    sw_sync_md = gr.Markdown("")
+                        sw_sample_btn = gr.Button("載入測試圖", variant="secondary", scale=2)
                     with gr.Row():
-                        sw_key = gr.Number(value=2026, precision=0, label="密鑰 Key")
-                        sw_alpha = gr.Slider(4, 40, value=15, step=1, label="統一嵌入強度 α")
-                    sw_run_btn = gr.Button("自動掃描 JPEG 與雜訊強健度曲線", variant="primary")
+                        sw_pull_btn = gr.Button("讀取共用圖", variant="secondary")
+                        sw_push_btn = gr.Button("設為共用圖", variant="secondary")
+                    sw_sync_md = gr.Markdown("")
+                    sw_key = gr.Number(value=2026, precision=0, label="密鑰 Key")
+                    sw_alpha = gr.Slider(4, 40, value=15, step=1, label="統一嵌入強度 α")
+                    sw_run_btn = gr.Button("自動掃描 JPEG 與雜訊強韌性曲線", variant="primary")
 
                 with gr.Column(scale=7, elem_classes=["canvas-panel"]):
                     sw_chart_out = gr.Image(label="DCT 極性法 vs. DWT LH1 vs. QIM：攻擊強度對 NC 曲線", interactive=False, format="png")
                     sw_md = gr.Markdown("一鍵比較三種浮水印演算法在不同 JPEG 壓縮品質與高斯雜訊強度下的抗攻擊能力。")
+
+
+        # ==================== 子頁 4: 可見浮水印（文字 / Logo） ====================
+        with gr.Tab("4. 可見浮水印 (Visible Watermark)"):
+            with gr.Row(equal_height=False):
+                with gr.Column(scale=5, min_width=340, elem_classes=["ctrl-panel"]):
+                    vw_host_in = gr.Image(value=init_orig, label="輸入影像（保留原始解析度）", type="numpy", height=185)
+                    with gr.Row(elem_classes=["align-bottom-row"]):
+                        vw_sample_dd = gr.Dropdown(choices=SAMPLE_IMAGE_CHOICES, value="綜合測試圖", label="標準測試圖", scale=3)
+                        vw_sample_btn = gr.Button("載入測試圖", variant="secondary", scale=2)
+                    with gr.Row():
+                        vw_pull_btn = gr.Button("讀取共用圖", variant="secondary")
+                        vw_push_btn = gr.Button("設為共用圖", variant="secondary")
+                    vw_sync_md = gr.Markdown("")
+
+                    vw_type = gr.Radio(choices=["文字", "圖片 Logo"], value="文字", label="浮水印類型")
+                    with gr.Group(visible=True) as vw_text_group:
+                        vw_text = gr.Textbox(value="© VCDemo Studio", label="浮水印文字（建議英數字與符號）")
+                        vw_color = gr.Dropdown(choices=list(VISIBLE_COLOR_MAP.keys()), value="純白", label="文字顏色")
+                    with gr.Group(visible=False) as vw_logo_group:
+                        vw_logo_in = gr.Image(label="Logo 圖片（選填，預設內建 DIP Logo）", type="numpy", height=130)
+                        vw_remove_white = gr.Checkbox(value=True, label="自動去除白色背景")
+
+                    vw_pos = gr.Dropdown(choices=VISIBLE_POS_CHOICES, value="滿版斜向平鋪 (Tiled)", label="位置")
+                    vw_opacity = gr.Slider(0.05, 1.0, value=0.35, step=0.05, label="透明度 (Opacity)")
+                    vw_size = gr.Slider(10, 60, value=24, step=2, label="大小比例 (% of 影像寬度)")
+                    vw_angle = gr.Slider(-60, 60, value=-30, step=5, label="旋轉角度 (°)")
+                    vw_gap = gr.Slider(10, 120, value=36, step=4, label="平鋪間距 (px)", visible=True)
+                    vw_run_btn = gr.Button("執行可見浮水印", variant="primary")
+
+                with gr.Column(scale=7, elem_classes=["canvas-panel"]):
+                    vw_md = gr.Markdown("文字或 Logo 直接疊加在影像上，適合版權宣告與防盜圖；調整透明度、大小、角度與位置即時預覽。")
+                    vw_out = gr.Image(label="含可見浮水印結果（右上角可下載 PNG）", interactive=False, format="png", height=460)
 
     # ==================== 事件綁定 ====================
     wm_sample_btn.click(fn=generate_sample_image, inputs=[wm_sample_dd], outputs=[host_in])
@@ -843,8 +1068,36 @@ def build_tab08_watermark(shared_img_state):
 
     sw_sample_btn.click(fn=generate_sample_image, inputs=[sw_sample_dd], outputs=[sw_host_in])
     sw_pull_btn.click(fn=_pull, inputs=[shared_img_state], outputs=[sw_host_in, sw_sync_md])
+    sw_push_btn.click(fn=_push, inputs=[sw_host_in], outputs=[shared_img_state, sw_sync_md])
     sw_run_btn.click(
         fn=run_robustness_sweep,
         inputs=[sw_host_in, wm_in, sw_key, sw_alpha],
         outputs=[sw_chart_out, sw_md],
     )
+
+    # ---- 可見浮水印事件 ----
+    vw_sample_btn.click(fn=generate_sample_image, inputs=[vw_sample_dd], outputs=[vw_host_in])
+    vw_pull_btn.click(fn=_pull, inputs=[shared_img_state], outputs=[vw_host_in, vw_sync_md])
+    vw_push_btn.click(fn=_push, inputs=[vw_host_in], outputs=[shared_img_state, vw_sync_md])
+    vw_type.change(
+        fn=lambda t: (gr.update(visible=t == "文字"), gr.update(visible=t == "圖片 Logo")),
+        inputs=[vw_type],
+        outputs=[vw_text_group, vw_logo_group],
+    )
+    vw_pos.change(
+        fn=lambda pos: gr.update(visible=pos == "滿版斜向平鋪 (Tiled)"),
+        inputs=[vw_pos],
+        outputs=[vw_gap],
+    )
+
+    vw_inputs = [
+        vw_host_in, vw_type, vw_text, vw_logo_in, vw_remove_white,
+        vw_pos, vw_opacity, vw_size, vw_angle, vw_color, vw_gap,
+    ]
+    vw_run_btn.click(fn=run_visible_watermark, inputs=vw_inputs, outputs=[vw_out, vw_md])
+    for vw_slider in (vw_opacity, vw_size, vw_angle, vw_gap):
+        vw_slider.release(fn=run_visible_watermark, inputs=vw_inputs, outputs=[vw_out, vw_md])
+    for vw_ctrl in (vw_host_in, vw_type, vw_color, vw_pos, vw_remove_white):
+        vw_ctrl.change(fn=run_visible_watermark, inputs=vw_inputs, outputs=[vw_out, vw_md])
+
+    return [host_in, sw_host_in, vw_host_in]

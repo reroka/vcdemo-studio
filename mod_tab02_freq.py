@@ -180,26 +180,31 @@ def run_chroma_subsampling(image, mode):
     return rec, err_map, strip, md
 
 
-def build_tab02(shared_img_state):
+def build_tab02(shared_img_state, init_img=None):
     """建置 02 頻譜、頻域濾波與次取樣頁（左控制、右畫布）。"""
+    init_orig = normalize_rgb(init_img) if init_img is not None else None
+
     def _pull(shared):
-        return (shared, "[OK] 已載入全域共用影像。") if shared is not None else (gr.update(), "全域共用區目前為空。")
+        return (shared, "✅ 已載入全域共用影像。") if shared is not None else (gr.update(), "全域共用區目前為空。")
 
     def _push(img):
-        return (normalize_rgb(img), "[OK] 已設為全域共用影像。") if img is not None else (gr.update(), "目前無影像可推送。")
+        if img is None:
+            return gr.update(), "目前無影像可推送。"
+        gr.Info("已設為全域共用圖並同步至各模組")
+        return normalize_rgb(img), "✅ 已設為全域共用影像，並自動同步至各模組。"
 
     with gr.Tabs():
         # ==================== 子頁 1: 2D FFT 與頻域濾波 ====================
         with gr.Tab("2D FFT 頻譜與頻域濾波"):
             with gr.Row(equal_height=False):
-                with gr.Column(scale=4, min_width=320, elem_classes=["ctrl-panel"]):
-                    fft_img_in = gr.Image(label="輸入影像 (自動縮放 256×256 灰階)", type="numpy", height=200)
-                    with gr.Row():
+                with gr.Column(scale=5, min_width=340, elem_classes=["ctrl-panel"]):
+                    fft_img_in = gr.Image(value=init_orig, label="輸入影像 (自動縮放 256×256 灰階)", type="numpy", height=195)
+                    with gr.Row(elem_classes=["align-bottom-row"]):
                         fft_sample_dd = gr.Dropdown(choices=SAMPLE_IMAGE_CHOICES, value="綜合測試圖", label="標準測試圖", scale=3)
-                        fft_sample_btn = gr.Button("載入", size="sm", scale=1)
+                        fft_sample_btn = gr.Button("載入測試圖", variant="secondary", scale=2)
                     with gr.Row():
-                        fft_pull_btn = gr.Button("讀取共用圖", size="sm")
-                        fft_push_btn = gr.Button("設為共用圖", size="sm")
+                        fft_pull_btn = gr.Button("讀取共用圖", variant="secondary")
+                        fft_push_btn = gr.Button("設為共用圖", variant="secondary")
                     fft_sync_md = gr.Markdown("")
 
                     fft_filter_type = gr.Radio(
@@ -212,14 +217,13 @@ def build_tab02(shared_img_state):
                         value="高斯濾波 (Gaussian)",
                         label="頻域濾波器類型",
                     )
-                    fft_pass_mode = gr.Radio(choices=["低通濾波 (Low-Pass)", "高通濾波 (High-Pass)"], value="低通濾波 (Low-Pass)", label="通帶模式")
-                    with gr.Row():
-                        fft_d0 = gr.Slider(4, 120, value=32, step=2, label="截止頻率半徑 D0")
-                        fft_order = gr.Slider(1, 6, value=2, step=1, label="Butterworth 階數 n")
+                    fft_pass_mode = gr.Radio(choices=["低通濾波 (Low-Pass)", "高通濾波 (High-Pass)"], value="低通濾波 (Low-Pass)", label="通帶模式", visible=True)
+                    fft_d0 = gr.Slider(4, 120, value=32, step=2, label="截止頻率半徑 D0", visible=True)
+                    fft_order = gr.Slider(1, 6, value=2, step=1, label="Butterworth 階數 n", visible=False)
                     fft_win = gr.Radio(choices=["Hanning", "Hamming", "Rectangular"], value="Hanning", label="原圖頻譜窗函數 (抑制洩漏)")
                     fft_run_btn = gr.Button("執行 2D FFT 與頻域濾波", variant="primary")
-                    fft_export_btn = gr.Button("匯出本頁報告 (ZIP)", variant="secondary", size="sm")
-                    fft_export_file = gr.File(label="下載報告", interactive=False)
+                    fft_export_btn = gr.Button("匯出本頁報告 (ZIP)", variant="secondary")
+                    fft_export_file = gr.File(label="下載報告", interactive=False, visible=False)
 
                 with gr.Column(scale=7, elem_classes=["canvas-panel"]):
                     fft_md = gr.Markdown("選擇濾波器與截止頻率 `D0` 後點擊執行，可同步觀察空間域重建結果與濾波前後頻譜變化。")
@@ -236,14 +240,14 @@ def build_tab02(shared_img_state):
         # ==================== 子頁 2: 空間次取樣與抗混疊 ====================
         with gr.Tab("空間次取樣與抗混疊 (Spatial Subsampling)"):
             with gr.Row(equal_height=False):
-                with gr.Column(scale=4, min_width=320, elem_classes=["ctrl-panel"]):
-                    ss_img_in = gr.Image(label="輸入影像 (推薦使用高頻同心圓)", type="numpy", height=200)
-                    with gr.Row():
+                with gr.Column(scale=5, min_width=340, elem_classes=["ctrl-panel"]):
+                    ss_img_in = gr.Image(value=init_orig, label="輸入影像 (推薦使用高頻同心圓)", type="numpy", height=195)
+                    with gr.Row(elem_classes=["align-bottom-row"]):
                         ss_sample_dd = gr.Dropdown(choices=SAMPLE_IMAGE_CHOICES, value="高頻同心圓 (Zone Plate)", label="標準測試圖", scale=3)
-                        ss_sample_btn = gr.Button("載入", size="sm", scale=1)
+                        ss_sample_btn = gr.Button("載入測試圖", variant="secondary", scale=2)
                     with gr.Row():
-                        ss_pull_btn = gr.Button("讀取共用圖", size="sm")
-                        ss_push_btn = gr.Button("設為共用圖", size="sm")
+                        ss_pull_btn = gr.Button("讀取共用圖", variant="secondary")
+                        ss_push_btn = gr.Button("設為共用圖", variant="secondary")
                     ss_sync_md = gr.Markdown("")
 
                     ss_factor = gr.Radio(choices=["2×", "4×", "8×"], value="4×", label="降取樣倍率 (Factor)")
@@ -273,14 +277,14 @@ def build_tab02(shared_img_state):
         # ==================== 子頁 3: 色度次取樣 ====================
         with gr.Tab("色度次取樣 (YCbCr 4:4:4 / 4:2:2 / 4:2:0 / 4:1:1)"):
             with gr.Row(equal_height=False):
-                with gr.Column(scale=4, min_width=320, elem_classes=["ctrl-panel"]):
-                    cs_img_in = gr.Image(label="輸入彩色影像", type="numpy", height=200)
-                    with gr.Row():
+                with gr.Column(scale=5, min_width=340, elem_classes=["ctrl-panel"]):
+                    cs_img_in = gr.Image(value=init_orig, label="輸入彩色影像", type="numpy", height=195)
+                    with gr.Row(elem_classes=["align-bottom-row"]):
                         cs_sample_dd = gr.Dropdown(choices=SAMPLE_IMAGE_CHOICES, value="綜合測試圖", label="標準測試圖", scale=3)
-                        cs_sample_btn = gr.Button("載入", size="sm", scale=1)
+                        cs_sample_btn = gr.Button("載入測試圖", variant="secondary", scale=2)
                     with gr.Row():
-                        cs_pull_btn = gr.Button("讀取共用圖", size="sm")
-                        cs_push_btn = gr.Button("設為共用圖", size="sm")
+                        cs_pull_btn = gr.Button("讀取共用圖", variant="secondary")
+                        cs_push_btn = gr.Button("設為共用圖", variant="secondary")
                     cs_sync_md = gr.Markdown("")
 
                     cs_mode = gr.Radio(
@@ -305,11 +309,33 @@ def build_tab02(shared_img_state):
         fn=run_fft_and_freq_filter,
         inputs=[fft_img_in, fft_win, fft_filter_type, fft_pass_mode, fft_d0, fft_order],
         outputs=[fft_orig_out, fft_rec_out, fft_err_out, fft_spec_orig, fft_mask_out, fft_spec_filt, fft_phase_out, fft_md],
+    ).then(fn=lambda: gr.Info("2D FFT 與頻域濾波完成"))
+    def _toggle_fft_params(filter_type):
+        has_filter = filter_type != "無濾波（僅檢視 2D FFT 頻譜）"
+        return (
+            gr.update(visible=has_filter),
+            gr.update(visible=has_filter),
+            gr.update(visible=filter_type == "巴特沃斯 (Butterworth)"),
+        )
+
+    fft_filter_type.change(
+        fn=_toggle_fft_params,
+        inputs=[fft_filter_type],
+        outputs=[fft_pass_mode, fft_d0, fft_order],
     )
-    fft_export_btn.click(
-        fn=lambda o, r, s0, m, s1, md: export_zip_report(
+
+    def _export_fft(o, r, s0, m, s1, md):
+        if o is None:
+            gr.Warning("請先執行實驗再匯出報告")
+            return gr.update(value=None, visible=False)
+        path = export_zip_report(
             "tab02_freq", {"orig": o, "filtered": r, "spec_orig": s0, "filter_mask": m, "spec_filtered": s1}, md
-        ) if o is not None else None,
+        )
+        gr.Info("實驗報告已打包完成，請點擊下方下載")
+        return gr.update(value=path, visible=True)
+
+    fft_export_btn.click(
+        fn=_export_fft,
         inputs=[fft_orig_out, fft_rec_out, fft_spec_orig, fft_mask_out, fft_spec_filt, fft_md],
         outputs=[fft_export_file],
     )
@@ -321,7 +347,7 @@ def build_tab02(shared_img_state):
         fn=run_spatial_subsampling,
         inputs=[ss_img_in, ss_factor, ss_prefilter, ss_interp, ss_win],
         outputs=[ss_rec_out, ss_err_out, ss_spec_orig, ss_spec_sub, ss_md],
-    )
+    ).then(fn=lambda: gr.Info("空間次取樣分析完成"))
 
     cs_sample_btn.click(fn=generate_sample_image, inputs=[cs_sample_dd], outputs=[cs_img_in])
     cs_pull_btn.click(fn=_pull, inputs=[shared_img_state], outputs=[cs_img_in, cs_sync_md])
@@ -330,4 +356,6 @@ def build_tab02(shared_img_state):
         fn=run_chroma_subsampling,
         inputs=[cs_img_in, cs_mode],
         outputs=[cs_rec_out, cs_err_out, cs_planes_out, cs_md],
-    )
+    ).then(fn=lambda: gr.Info("色度次取樣分析完成"))
+
+    return [fft_img_in, ss_img_in, cs_img_in]

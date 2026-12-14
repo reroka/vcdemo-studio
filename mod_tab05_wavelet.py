@@ -430,23 +430,28 @@ def run_wavelet_coding(image, wv_filter, levels, mode, target_bpp, bit_passes, t
 # =====================================================================
 # Tab 05 UI Assembly
 # =====================================================================
-def build_tab05(shared_img_state):
+def build_tab05(shared_img_state, init_img=None):
     """建置 05 小波與次頻帶編碼頁（左控制、右畫布）。"""
+    init_orig = normalize_rgb(init_img) if init_img is not None else None
+
     def _pull(shared):
-        return (shared, "[OK] 已載入全域共用影像。") if shared is not None else (gr.update(), "全域共用區目前為空。")
+        return (shared, "✅ 已載入全域共用影像。") if shared is not None else (gr.update(), "全域共用區目前為空。")
 
     def _push(img):
-        return (normalize_rgb(img), "[OK] 已設為全域共用影像。") if img is not None else (gr.update(), "目前無影像可推送。")
+        if img is None:
+            return gr.update(), "目前無影像可推送。"
+        gr.Info("已設為全域共用圖並同步至各模組")
+        return normalize_rgb(img), "✅ 已設為全域共用影像，並自動同步至各模組。"
 
     with gr.Row(equal_height=False):
-        with gr.Column(scale=4, min_width=320, elem_classes=["ctrl-panel"]):
-            wv_img_in = gr.Image(label="輸入影像 (256×256)", type="numpy", height=190)
-            with gr.Row():
+        with gr.Column(scale=5, min_width=340, elem_classes=["ctrl-panel"]):
+            wv_img_in = gr.Image(value=init_orig, label="輸入影像 (256×256)", type="numpy", height=190)
+            with gr.Row(elem_classes=["align-bottom-row"]):
                 wv_sample_dd = gr.Dropdown(choices=SAMPLE_IMAGE_CHOICES, value="綜合測試圖", label="標準測試圖", scale=3)
-                wv_sample_btn = gr.Button("載入", size="sm", scale=1)
+                wv_sample_btn = gr.Button("載入測試圖", variant="secondary", scale=2)
             with gr.Row():
-                wv_pull_btn = gr.Button("讀取共用圖", size="sm")
-                wv_push_btn = gr.Button("設為共用圖", size="sm")
+                wv_pull_btn = gr.Button("讀取共用圖", variant="secondary")
+                wv_push_btn = gr.Button("設為共用圖", variant="secondary")
             wv_sync_md = gr.Markdown("")
 
             wv_filter = gr.Radio(
@@ -471,16 +476,14 @@ def build_tab05(shared_img_state):
                 value="子帶最佳位元配置 (Reverse Water-Filling)",
                 label="子帶量化與編碼策略",
             )
-            with gr.Row():
-                wv_target_bpp = gr.Slider(0.25, 5.0, value=1.5, step=0.25, label="目標位元率 bpp (水填充)")
-                wv_bit_passes = gr.Slider(1, 10, value=6, step=1, label="位元平面掃描層數 (EZW)")
-            with gr.Row():
-                wv_step = gr.Slider(1, 120, value=20, step=1, label="Dead-Zone 步階 Δ")
-                wv_thresh = gr.Slider(0, 120, value=15, step=1, label="門檻值 T")
+            wv_target_bpp = gr.Slider(0.25, 5.0, value=1.5, step=0.25, label="目標位元率 bpp (水填充)", visible=True)
+            wv_bit_passes = gr.Slider(1, 10, value=6, step=1, label="位元平面掃描層數 (EZW)", visible=False)
+            wv_step = gr.Slider(1, 120, value=20, step=1, label="Dead-Zone 步階 Δ", visible=False)
+            wv_thresh = gr.Slider(0, 120, value=15, step=1, label="門檻值 T", visible=False)
 
             wv_run_btn = gr.Button("執行多層小波 / 次頻帶編碼", variant="primary")
-            wv_export_btn = gr.Button("匯出本頁報告 (ZIP)", variant="secondary", size="sm")
-            wv_export_file = gr.File(label="下載報告", interactive=False)
+            wv_export_btn = gr.Button("匯出本頁報告 (ZIP)", variant="secondary")
+            wv_export_file = gr.File(label="下載報告", interactive=False, visible=False)
 
         with gr.Column(scale=7, elem_classes=["canvas-panel"]):
             wv_md = gr.Markdown("選擇濾波器組與子帶編碼策略，可檢視 QMF／小波金字塔、Reverse Water-Filling 位元配置與位元平面漸進重建。")
@@ -497,9 +500,33 @@ def build_tab05(shared_img_state):
         fn=run_wavelet_coding,
         inputs=[wv_img_in, wv_filter, wv_levels, wv_mode, wv_target_bpp, wv_bit_passes, wv_thresh, wv_step],
         outputs=[wv_pyramid_out, wv_rec_out, wv_err_out, wv_chart_out, wv_md],
+    ).then(fn=lambda: gr.Info("小波 / 次頻帶編碼完成"))
+    def _toggle_wv_mode(mode):
+        return (
+            gr.update(visible=mode == "子帶最佳位元配置 (Reverse Water-Filling)"),
+            gr.update(visible=mode == "位元平面漸進編碼 (EZW / SPIHT 連續逼近)"),
+            gr.update(visible=mode == "Dead-Zone 均勻量化 (JPEG2000)"),
+            gr.update(visible=mode in ("硬門檻值修剪 (Hard Threshold)", "軟門檻值去噪 (Soft Threshold)")),
+        )
+
+    wv_mode.change(
+        fn=_toggle_wv_mode,
+        inputs=[wv_mode],
+        outputs=[wv_target_bpp, wv_bit_passes, wv_step, wv_thresh],
     )
+
+    def _export_wv(p, r, e, c, md):
+        if r is None:
+            gr.Warning("請先執行實驗再匯出報告")
+            return gr.update(value=None, visible=False)
+        path = export_zip_report("tab05_wavelet", {"pyramid": p, "reconstructed": r, "error": e, "analysis_chart": c}, md)
+        gr.Info("實驗報告已打包完成，請點擊下方下載")
+        return gr.update(value=path, visible=True)
+
     wv_export_btn.click(
-        fn=lambda p, r, e, c, md: export_zip_report("tab05_wavelet", {"pyramid": p, "reconstructed": r, "error": e, "analysis_chart": c}, md) if r is not None else None,
+        fn=_export_wv,
         inputs=[wv_pyramid_out, wv_rec_out, wv_err_out, wv_chart_out, wv_md],
         outputs=[wv_export_file],
     )
+
+    return [wv_img_in]

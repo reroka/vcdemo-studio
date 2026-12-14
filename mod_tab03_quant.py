@@ -544,26 +544,31 @@ def run_bitplanes(image, code_mode):
 # =====================================================================
 # Tab 03 UI Assembly
 # =====================================================================
-def build_tab03(shared_img_state):
+def build_tab03(shared_img_state, init_img=None):
     """建置 03 量化與預測頁（左控制、右畫布）。"""
+    init_orig = normalize_rgb(init_img) if init_img is not None else None
+
     def _pull(shared):
-        return (shared, "[OK] 已載入全域共用影像。") if shared is not None else (gr.update(), "全域共用區目前為空。")
+        return (shared, "✅ 已載入全域共用影像。") if shared is not None else (gr.update(), "全域共用區目前為空。")
 
     def _push(img):
-        return (normalize_rgb(img), "[OK] 已設為全域共用影像。") if img is not None else (gr.update(), "目前無影像可推送。")
+        if img is None:
+            return gr.update(), "目前無影像可推送。"
+        gr.Info("已設為全域共用圖並同步至各模組")
+        return normalize_rgb(img), "✅ 已設為全域共用影像，並自動同步至各模組。"
 
     with gr.Tabs():
         # ==================== 子頁 1: PCM 純量量化 ====================
         with gr.Tab("PCM 純量量化 (含 Lloyd-Max 收斂與理論 SNR)"):
             with gr.Row(equal_height=False):
-                with gr.Column(scale=4, min_width=320, elem_classes=["ctrl-panel"]):
-                    q_img_in = gr.Image(label="輸入影像 (256×256)", type="numpy", height=200)
-                    with gr.Row():
+                with gr.Column(scale=5, min_width=340, elem_classes=["ctrl-panel"]):
+                    q_img_in = gr.Image(value=init_orig, label="輸入影像 (256×256)", type="numpy", height=195)
+                    with gr.Row(elem_classes=["align-bottom-row"]):
                         q_sample_dd = gr.Dropdown(choices=SAMPLE_IMAGE_CHOICES, value="綜合測試圖", label="標準測試圖", scale=3)
-                        q_sample_btn = gr.Button("載入", size="sm", scale=1)
+                        q_sample_btn = gr.Button("載入測試圖", variant="secondary", scale=2)
                     with gr.Row():
-                        q_pull_btn = gr.Button("讀取共用圖", size="sm")
-                        q_push_btn = gr.Button("設為共用圖", size="sm")
+                        q_pull_btn = gr.Button("讀取共用圖", variant="secondary")
+                        q_push_btn = gr.Button("設為共用圖", variant="secondary")
                     q_sync_md = gr.Markdown("")
 
                     q_method = gr.Radio(
@@ -572,10 +577,10 @@ def build_tab03(shared_img_state):
                         label="量化器類型",
                     )
                     q_bits = gr.Slider(1, 8, value=3, step=1, label="量化位元數 (Bits / Pixel)")
-                    q_dither = gr.Checkbox(value=False, label="啟用 Floyd-Steinberg 誤差擴散抖動 (加速版)")
+                    q_dither = gr.Checkbox(value=False, label="Floyd-Steinberg 誤差擴散抖動 (加速版)")
                     q_run_btn = gr.Button("執行純量量化", variant="primary")
-                    q_export_btn = gr.Button("匯出本頁報告 (ZIP)", variant="secondary", size="sm")
-                    q_export_file = gr.File(label="下載報告", interactive=False)
+                    q_export_btn = gr.Button("匯出本頁報告 (ZIP)", variant="secondary")
+                    q_export_file = gr.File(label="下載報告", interactive=False, visible=False)
 
                 with gr.Column(scale=7, elem_classes=["canvas-panel"]):
                     q_md = gr.Markdown("選擇量化器與位元數後執行，檢視量化轉移曲線、Lloyd-Max 收斂過程與理論 SNR 對照。")
@@ -588,14 +593,14 @@ def build_tab03(shared_img_state):
         # ==================== 子頁 2: DPCM 預測編碼 ====================
         with gr.Tab("DPCM 閉迴路預測編碼"):
             with gr.Row(equal_height=False):
-                with gr.Column(scale=4, min_width=320, elem_classes=["ctrl-panel"]):
-                    dpcm_img_in = gr.Image(label="輸入影像 (256×256)", type="numpy", height=200)
-                    with gr.Row():
+                with gr.Column(scale=5, min_width=340, elem_classes=["ctrl-panel"]):
+                    dpcm_img_in = gr.Image(value=init_orig, label="輸入影像 (256×256)", type="numpy", height=195)
+                    with gr.Row(elem_classes=["align-bottom-row"]):
                         dpcm_sample_dd = gr.Dropdown(choices=SAMPLE_IMAGE_CHOICES, value="綜合測試圖", label="標準測試圖", scale=3)
-                        dpcm_sample_btn = gr.Button("載入", size="sm", scale=1)
+                        dpcm_sample_btn = gr.Button("載入測試圖", variant="secondary", scale=2)
                     with gr.Row():
-                        dpcm_pull_btn = gr.Button("讀取共用圖", size="sm")
-                        dpcm_push_btn = gr.Button("設為共用圖", size="sm")
+                        dpcm_pull_btn = gr.Button("讀取共用圖", variant="secondary")
+                        dpcm_push_btn = gr.Button("設為共用圖", variant="secondary")
                     dpcm_sync_md = gr.Markdown("")
 
                     dpcm_predictor = gr.Dropdown(
@@ -625,14 +630,14 @@ def build_tab03(shared_img_state):
         # ==================== 子頁 3: 真正 LBG / TSVQ 向量量化 ====================
         with gr.Tab("VQ 向量量化 (LBG 分裂 / 樹狀 TSVQ)"):
             with gr.Row(equal_height=False):
-                with gr.Column(scale=4, min_width=320, elem_classes=["ctrl-panel"]):
-                    vq_img_in = gr.Image(label="輸入影像 (256×256)", type="numpy", height=200)
-                    with gr.Row():
+                with gr.Column(scale=5, min_width=340, elem_classes=["ctrl-panel"]):
+                    vq_img_in = gr.Image(value=init_orig, label="輸入影像 (256×256)", type="numpy", height=195)
+                    with gr.Row(elem_classes=["align-bottom-row"]):
                         vq_sample_dd = gr.Dropdown(choices=SAMPLE_IMAGE_CHOICES, value="綜合測試圖", label="標準測試圖", scale=3)
-                        vq_sample_btn = gr.Button("載入", size="sm", scale=1)
+                        vq_sample_btn = gr.Button("載入測試圖", variant="secondary", scale=2)
                     with gr.Row():
-                        vq_pull_btn = gr.Button("讀取共用圖", size="sm")
-                        vq_push_btn = gr.Button("設為共用圖", size="sm")
+                        vq_pull_btn = gr.Button("讀取共用圖", variant="secondary")
+                        vq_push_btn = gr.Button("設為共用圖", variant="secondary")
                     vq_sync_md = gr.Markdown("")
 
                     vq_mode = gr.Radio(
@@ -655,14 +660,14 @@ def build_tab03(shared_img_state):
         # ==================== 子頁 4: 位元平面切片 ====================
         with gr.Tab("位元平面切片 (Binary / Gray Code)"):
             with gr.Row(equal_height=False):
-                with gr.Column(scale=4, min_width=320, elem_classes=["ctrl-panel"]):
-                    bp_img_in = gr.Image(label="輸入影像 (256×256)", type="numpy", height=200)
-                    with gr.Row():
+                with gr.Column(scale=5, min_width=340, elem_classes=["ctrl-panel"]):
+                    bp_img_in = gr.Image(value=init_orig, label="輸入影像 (256×256)", type="numpy", height=195)
+                    with gr.Row(elem_classes=["align-bottom-row"]):
                         bp_sample_dd = gr.Dropdown(choices=SAMPLE_IMAGE_CHOICES, value="綜合測試圖", label="標準測試圖", scale=3)
-                        bp_sample_btn = gr.Button("載入", size="sm", scale=1)
+                        bp_sample_btn = gr.Button("載入測試圖", variant="secondary", scale=2)
                     with gr.Row():
-                        bp_pull_btn = gr.Button("讀取共用圖", size="sm")
-                        bp_push_btn = gr.Button("設為共用圖", size="sm")
+                        bp_pull_btn = gr.Button("讀取共用圖", variant="secondary")
+                        bp_push_btn = gr.Button("設為共用圖", variant="secondary")
                     bp_sync_md = gr.Markdown("")
 
                     bp_code_mode = gr.Radio(choices=["標準二進位碼 (Binary)", "格雷碼 (Gray Code)"], value="標準二進位碼 (Binary)", label="位元編碼")
@@ -676,9 +681,18 @@ def build_tab03(shared_img_state):
     q_sample_btn.click(fn=generate_sample_image, inputs=[q_sample_dd], outputs=[q_img_in])
     q_pull_btn.click(fn=_pull, inputs=[shared_img_state], outputs=[q_img_in, q_sync_md])
     q_push_btn.click(fn=_push, inputs=[q_img_in], outputs=[shared_img_state, q_sync_md])
-    q_run_btn.click(fn=run_scalar_quant, inputs=[q_img_in, q_method, q_bits, q_dither], outputs=[q_orig_out, q_rec_out, q_err_out, q_curve_out, q_md])
+    q_run_btn.click(fn=run_scalar_quant, inputs=[q_img_in, q_method, q_bits, q_dither], outputs=[q_orig_out, q_rec_out, q_err_out, q_curve_out, q_md]).then(fn=lambda: gr.Info("純量量化完成"))
+
+    def _export_pcm(o, r, e, c, md):
+        if o is None:
+            gr.Warning("請先執行實驗再匯出報告")
+            return gr.update(value=None, visible=False)
+        path = export_zip_report("tab03_pcm", {"orig": o, "quantized": r, "error": e, "curves": c}, md)
+        gr.Info("實驗報告已打包完成，請點擊下方下載")
+        return gr.update(value=path, visible=True)
+
     q_export_btn.click(
-        fn=lambda o, r, e, c, md: export_zip_report("tab03_pcm", {"orig": o, "quantized": r, "error": e, "curves": c}, md) if o is not None else None,
+        fn=_export_pcm,
         inputs=[q_orig_out, q_rec_out, q_err_out, q_curve_out, q_md],
         outputs=[q_export_file],
     )
@@ -686,14 +700,16 @@ def build_tab03(shared_img_state):
     dpcm_sample_btn.click(fn=generate_sample_image, inputs=[dpcm_sample_dd], outputs=[dpcm_img_in])
     dpcm_pull_btn.click(fn=_pull, inputs=[shared_img_state], outputs=[dpcm_img_in, dpcm_sync_md])
     dpcm_push_btn.click(fn=_push, inputs=[dpcm_img_in], outputs=[shared_img_state, dpcm_sync_md])
-    dpcm_run_btn.click(fn=run_dpcm, inputs=[dpcm_img_in, dpcm_predictor, dpcm_bits, dpcm_step], outputs=[dpcm_pred_out, dpcm_res_out, dpcm_rec_out, dpcm_err_out, dpcm_hist_out, dpcm_md])
+    dpcm_run_btn.click(fn=run_dpcm, inputs=[dpcm_img_in, dpcm_predictor, dpcm_bits, dpcm_step], outputs=[dpcm_pred_out, dpcm_res_out, dpcm_rec_out, dpcm_err_out, dpcm_hist_out, dpcm_md]).then(fn=lambda: gr.Info("DPCM 預測編碼完成"))
 
     vq_sample_btn.click(fn=generate_sample_image, inputs=[vq_sample_dd], outputs=[vq_img_in])
     vq_pull_btn.click(fn=_pull, inputs=[shared_img_state], outputs=[vq_img_in, vq_sync_md])
     vq_push_btn.click(fn=_push, inputs=[vq_img_in], outputs=[shared_img_state, vq_sync_md])
-    vq_run_btn.click(fn=run_vq, inputs=[vq_img_in, vq_mode, vq_block_size, vq_codebook_size], outputs=[vq_rec_out, vq_cb_out, vq_err_out, vq_curve_out, vq_md])
+    vq_run_btn.click(fn=run_vq, inputs=[vq_img_in, vq_mode, vq_block_size, vq_codebook_size], outputs=[vq_rec_out, vq_cb_out, vq_err_out, vq_curve_out, vq_md]).then(fn=lambda: gr.Info("向量量化訓練完成"))
 
     bp_sample_btn.click(fn=generate_sample_image, inputs=[bp_sample_dd], outputs=[bp_img_in])
     bp_pull_btn.click(fn=_pull, inputs=[shared_img_state], outputs=[bp_img_in, bp_sync_md])
     bp_push_btn.click(fn=_push, inputs=[bp_img_in], outputs=[shared_img_state, bp_sync_md])
-    bp_run_btn.click(fn=run_bitplanes, inputs=[bp_img_in, bp_code_mode], outputs=[bp_grid_out, bp_md])
+    bp_run_btn.click(fn=run_bitplanes, inputs=[bp_img_in, bp_code_mode], outputs=[bp_grid_out, bp_md]).then(fn=lambda: gr.Info("位元平面切片完成"))
+
+    return [q_img_in, dpcm_img_in, vq_img_in, bp_img_in]

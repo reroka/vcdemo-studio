@@ -277,49 +277,56 @@ def build_changes_and_json(
     preset = {k: val for k, val in current.items() if val != DEFAULTS[k]}
     if current["thresh_mode"] != "手動二值化 (Manual)":
         preset.pop("thresh_val", None)
+    # 亮度是 R/G/B 同步調整的捷徑：三通道相同且非零時，配方同時記錄 brightness 方便對照
+    if current["r"] == current["g"] == current["b"] and current["r"] != 0:
+        preset = {"brightness": current["r"], **preset}
     json_str = json.dumps(preset, ensure_ascii=False)
     summary_md = "**目前變動項目**：尚無調整（原圖狀態）" if not preset else "**目前變動項目**：" + " · ".join(f"`{k}: {v}`" for k, v in preset.items())
     return summary_md, json_str
 
 
-def build_tab01(shared_img_state):
+def build_tab01(shared_img_state, init_img=None):
     """建置 01 影像處理頁（左控制面板 + 右預覽畫布）。"""
     prev_brightness = gr.State(0)
-    proc_cache_state = gr.State(None)
+    # 首屏預先渲染共用圖的對比、直方圖與統計，避免大片空白與版面漂移
+    init_orig = normalize_rgb(init_img) if init_img is not None else None
+    init_split = make_split_comparison(init_orig, init_orig, 50) if init_orig is not None else None
+    init_diff = make_error_heatmap(init_orig, init_orig, gain=4.0) if init_orig is not None else None
+    init_hist = draw_light_histogram(init_orig) if init_orig is not None else None
+    init_stats = build_stats_md(init_orig, init_orig)
+    proc_cache_state = gr.State(init_orig)
 
     with gr.Row(equal_height=False):
         # ==================== 左欄：輸入與參數控制面板 ====================
-        with gr.Column(scale=4, min_width=340, elem_classes=["ctrl-panel"]):
-            img_input = gr.Image(label="輸入影像（上傳或從下方載入測試圖）", type="numpy", height=220)
-            with gr.Row():
+        with gr.Column(scale=5, min_width=360, elem_classes=["ctrl-panel"]):
+            img_input = gr.Image(value=init_orig, label="輸入影像（已自動帶入共用圖，可直接拖曳覆蓋）", type="numpy", height=205)
+            with gr.Row(elem_classes=["align-bottom-row"]):
                 sample_dd = gr.Dropdown(choices=SAMPLE_IMAGE_CHOICES, value=SAMPLE_IMAGE_CHOICES[0], label="內建標準測試圖", scale=3)
-                load_sample_btn = gr.Button("載入", size="sm", scale=1)
+                load_sample_btn = gr.Button("載入測試圖", variant="primary", scale=2)
             with gr.Row():
-                pull_shared_btn = gr.Button("讀取全域共用圖", size="sm")
-                push_shared_btn = gr.Button("設為全域共用圖", size="sm", variant="secondary")
+                pull_shared_btn = gr.Button("讀取共用圖", variant="secondary")
+                push_shared_btn = gr.Button("設為共用圖", variant="secondary")
             sync_status = gr.Markdown("")
+            gr.HTML('<div class="hint-note">提示：拖曳下方滑桿並放開滑鼠／手指後即會更新右側畫面。</div>')
 
             with gr.Tabs():
                 with gr.Tab("點運算 / 色彩"):
-                    with gr.Row():
-                        brightness = gr.Slider(-100, 100, 0, step=1, label="亮度 (R/G/B 同步)")
-                        contrast = gr.Slider(0.1, 3.0, 1.0, step=0.1, label="對比 (Contrast)")
-                    with gr.Row():
-                        gamma_slider = gr.Slider(0.2, 3.0, 1.0, step=0.05, label="Gamma 校正")
-                        log_slider = gr.Slider(0.0, 20.0, 0.0, step=0.5, label="對數轉換強度 (Log)")
-                    with gr.Row():
-                        r_slider = gr.Slider(-100, 100, 0, step=1, label="R")
-                        g_slider = gr.Slider(-100, 100, 0, step=1, label="G")
-                        b_slider = gr.Slider(-100, 100, 0, step=1, label="B")
-                    with gr.Row():
-                        y_slider = gr.Slider(-100, 100, 0, step=1, label="Y")
-                        u_slider = gr.Slider(-100, 100, 0, step=1, label="U")
-                        v_slider = gr.Slider(-100, 100, 0, step=1, label="V")
+                    brightness = gr.Slider(-100, 100, 0, step=1, label="亮度（會同步推動 R / G / B 滑桿）")
+                    contrast = gr.Slider(0.1, 3.0, 1.0, step=0.1, label="對比 (Contrast)")
+                    gamma_slider = gr.Slider(0.2, 3.0, 1.0, step=0.05, label="Gamma 校正")
+                    log_slider = gr.Slider(0.0, 20.0, 0.0, step=0.5, label="對數轉換強度 (Log)")
+                    with gr.Accordion("進階通道微調（RGB / YUV）", open=False):
+                        r_slider = gr.Slider(-100, 100, 0, step=1, label="R 通道偏移")
+                        g_slider = gr.Slider(-100, 100, 0, step=1, label="G 通道偏移")
+                        b_slider = gr.Slider(-100, 100, 0, step=1, label="B 通道偏移")
+                        y_slider = gr.Slider(-100, 100, 0, step=1, label="Y 明度偏移")
+                        u_slider = gr.Slider(-100, 100, 0, step=1, label="U 色度偏移")
+                        v_slider = gr.Slider(-100, 100, 0, step=1, label="V 色度偏移")
 
                 with gr.Tab("直方圖 / 閾值"):
                     hist_mode_dd = gr.Dropdown(choices=HIST_MODE_CHOICES, value="無", label="直方圖均衡與匹配")
                     thresh_mode_dd = gr.Radio(choices=THRESH_MODE_CHOICES, value="無", label="閾值二值化模式")
-                    thresh_val_slider = gr.Slider(0, 255, 128, step=1, label="手動閾值 T（僅手動模式生效）")
+                    thresh_val_slider = gr.Slider(0, 255, 128, step=1, label="手動閾值 T（僅手動模式生效）", visible=False)
 
                 with gr.Tab("濾波 / 特效"):
                     gauss_slider = gr.Slider(0, 15, 0, step=1, label="高斯模糊 (Gaussian)")
@@ -330,30 +337,30 @@ def build_tab01(shared_img_state):
 
                 with gr.Tab("配方與匯出"):
                     changes_md = gr.Markdown("**目前變動項目**：尚無調整（原圖狀態）")
-                    param_box = gr.Textbox(label="參數配方 (JSON)", value="{}", lines=2, interactive=True)
+                    param_box = gr.Textbox(label="參數配方 (JSON) — 調整亮度會同步展開為 r/g/b", value="{}", lines=2, interactive=True)
                     with gr.Row():
-                        apply_btn = gr.Button("套用 JSON", variant="primary", size="sm")
-                        reset_btn = gr.Button("全部重置", variant="secondary", size="sm")
+                        apply_btn = gr.Button("套用 JSON", variant="primary")
+                        reset_btn = gr.Button("全部重置", variant="secondary")
                     param_status = gr.Markdown("")
                     export_btn = gr.Button("匯出本頁實驗報告 (ZIP)", variant="secondary")
-                    export_file = gr.File(label="下載報告壓縮檔", interactive=False)
+                    export_file = gr.File(label="下載報告壓縮檔", interactive=False, visible=False)
 
         # ==================== 右欄：高對比畫布與數據監測 ====================
         with gr.Column(scale=7, elem_classes=["canvas-panel"]):
             with gr.Tabs():
                 with gr.Tab("滑桿對比檢視 (Split View)"):
-                    split_view_out = gr.Image(label="左：原圖 (ORIG) ｜ 右：處理結果 (PROC)", interactive=False, format="png", height=420)
+                    split_view_out = gr.Image(value=init_split, label="左：原圖 (ORIG) ｜ 右：處理結果 (PROC)", interactive=False, format="png", height=420)
                     split_slider = gr.Slider(0, 100, 50, step=1, label="拖曳分隔線位置 (%)")
 
                 with gr.Tab("並排與誤差熱力圖"):
                     with gr.Row():
-                        img_output = gr.Image(label="處理結果 (右上角可下載 PNG)", interactive=False, format="png", height=340)
-                        diff_output = gr.Image(label="差異熱力圖 (4×)", interactive=False, format="png", height=340)
+                        img_output = gr.Image(value=init_orig, label="處理結果 (右上角可下載 PNG)", interactive=False, format="png", height=340)
+                        diff_output = gr.Image(value=init_diff, label="差異熱力圖 (4×)", interactive=False, format="png", height=340)
 
             with gr.Row():
-                hist_output = gr.Image(label="RGB & Y(Luma) 即時直方圖", interactive=False, height=205, format="png", scale=5)
+                hist_output = gr.Image(value=init_hist, label="RGB & Y(Luma) 即時直方圖", interactive=False, height=205, format="png", scale=5)
                 with gr.Column(scale=6):
-                    stats_md = gr.Markdown("上傳圖片或載入測試圖後，即時顯示 **RGB / YUV 統計值、PSNR、SSIM、MAE 與 Blockiness**。")
+                    stats_md = gr.Markdown(init_stats)
 
     # ==================== 事件邏輯綁定 ====================
     def render_outputs(
@@ -406,7 +413,7 @@ def build_tab01(shared_img_state):
             if not isinstance(data, dict):
                 raise ValueError("JSON 必須為物件")
         except Exception:
-            return (*(gr.update() for _ in range(27)), "[ERROR] JSON 格式錯誤，請確認為 `{ ... }`。")
+            return (*(gr.update() for _ in range(27)), '❌ JSON 解析失敗，請確認格式如 {"brightness": 20, "contrast": 1.2}。')
 
         cfg = DEFAULTS.copy()
         cfg["contrast"] = round(float(np.clip(float(data.get("contrast", 1.0)), 0.1, 3.0)), 1)
@@ -414,6 +421,10 @@ def build_tab01(shared_img_state):
         cfg["log_gain"] = round(float(np.clip(float(data.get("log_gain", 0.0)), 0.0, 20.0)), 1)
         for ch in ("r", "g", "b", "y", "u", "v"):
             cfg[ch] = int(np.clip(float(data.get(ch, 0)), -100, 100))
+        # 配方只寫 brightness 時，展開為 R/G/B 同步偏移
+        if "brightness" in data and not any(k in data for k in ("r", "g", "b")):
+            bv = int(np.clip(float(data.get("brightness", 0)), -100, 100))
+            cfg["r"] = cfg["g"] = cfg["b"] = bv
         cfg["hist_mode"] = data.get("hist_mode", "無") if data.get("hist_mode") in HIST_MODE_CHOICES else "無"
         cfg["thresh_mode"] = data.get("thresh_mode", "無") if data.get("thresh_mode") in THRESH_MODE_CHOICES else "無"
         cfg["thresh_val"] = int(np.clip(float(data.get("thresh_val", 128)), 0, 255))
@@ -437,31 +448,36 @@ def build_tab01(shared_img_state):
             cfg["hist_mode"], cfg["thresh_mode"], cfg["thresh_val"],
             cfg["gauss"], cfg["median"], cfg["bilateral"], cfg["sharpen"], cfg["effect"],
             *res,
-            "[OK] 已套用參數配方。",
+            "✅ 已套用參數配方。",
         )
 
     def reset_all(image, sp_pct):
-        return apply_preset_json(image, "{}", sp_pct)[:-1] + ("[OK] 已重置所有參數。",)
+        return apply_preset_json(image, "{}", sp_pct)[:-1] + ("✅ 已重置所有參數。",)
 
     def do_export(orig, proc, diff, hist_img, stats_text, recipe_json):
         if orig is None or proc is None:
-            return None
-        txt = f"=== PixelCodec Studio - Tab 01 Report ===\n\nRecipe JSON:\n{recipe_json}\n\nMetrics:\n{stats_text}\n"
-        return export_zip_report(
+            gr.Warning("請先載入圖片再匯出報告")
+            return gr.update(value=None, visible=False)
+        txt = f"=== VCDemo Studio - Tab 01 Report ===\n\nRecipe JSON:\n{recipe_json}\n\nMetrics:\n{stats_text}\n"
+        path = export_zip_report(
             "tab01_spatial",
             {"original": normalize_rgb(orig), "processed": proc, "error_heatmap": diff, "histogram": hist_img},
             txt,
         )
+        gr.Info("實驗報告已打包完成，請點擊下方下載")
+        return gr.update(value=path, visible=True)
 
     def push_to_shared(img):
         if img is None:
             return gr.update(), "目前沒有影像可推送。"
-        return normalize_rgb(img), "[OK] 已推送至全域共用影像區，其他分頁可直接讀取。"
+        gr.Info("已設為全域共用圖並同步至各模組")
+        return normalize_rgb(img), "✅ 已推送至全域共用影像區，並自動同步至各模組。"
 
     def pull_from_shared(shared_img):
         if shared_img is None:
-            return gr.update(), "全域共用區目前為空，請先在任一頁點擊「設為全域共用圖」。"
-        return shared_img, "[OK] 已載入全域共用影像。"
+            return gr.update(), "全域共用區目前為空，請先在任一頁點擊「設為共用圖」。"
+        gr.Info("已載入全域共用影像")
+        return shared_img, "✅ 已載入全域共用影像。"
 
     common_inputs = [
         img_input, contrast, gamma_slider, log_slider,
@@ -508,10 +524,22 @@ def build_tab01(shared_img_state):
         gauss_slider, median_slider, bilateral_slider, sharpen_slider, effect_dropdown,
     ] + common_outputs + [param_status]
 
-    apply_btn.click(fn=apply_preset_json, inputs=[img_input, param_box, split_slider], outputs=all_reset_outputs)
-    reset_btn.click(fn=reset_all, inputs=[img_input, split_slider], outputs=all_reset_outputs)
+    thresh_mode_dd.change(
+        fn=lambda mode: gr.update(visible=mode == "手動二值化 (Manual)"),
+        inputs=[thresh_mode_dd],
+        outputs=[thresh_val_slider],
+    )
+
+    apply_btn.click(fn=apply_preset_json, inputs=[img_input, param_box, split_slider], outputs=all_reset_outputs).then(
+        fn=lambda: gr.Info("已套用參數配方")
+    )
+    reset_btn.click(fn=reset_all, inputs=[img_input, split_slider], outputs=all_reset_outputs).then(
+        fn=lambda: gr.Info("已重置所有參數")
+    )
     export_btn.click(
         fn=do_export,
         inputs=[img_input, proc_cache_state, diff_output, hist_output, stats_md, param_box],
         outputs=[export_file],
     )
+
+    return [img_input]
