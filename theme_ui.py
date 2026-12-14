@@ -242,13 +242,20 @@ footer, .built-with, .show-api {
     flex-wrap: wrap !important;
 }
 
-/* 畫布聚焦：影像區深色霧面底框 */
+/* 畫布聚焦：影像區深色霧面底框（外層與內層容器都要上色，否則留白區仍是白色） */
 .canvas-panel [data-testid="image"],
-.canvas-panel [data-testid="video"] {
+.canvas-panel [data-testid="video"],
+.canvas-panel .image-container,
+.canvas-panel .video-container {
     background: #18181B !important;
     border-radius: 10px !important;
     border: 1px solid #27272A !important;
     overflow: hidden !important;
+}
+
+/* 側邊欄下拉選單：字級略小，避免「標準棋盤格 (Checkerboard)」被截斷 */
+aside input[type="text"] {
+    font-size: 0.82rem !important;
 }
 
 /* 圖片標籤改為獨立上方標題列，不疊在圖上 */

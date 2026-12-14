@@ -1039,7 +1039,7 @@ def build_tab08_watermark(shared_img_state, init_img=None):
                     vw_opacity = gr.Slider(0.05, 1.0, value=0.35, step=0.05, label="透明度 (Opacity)")
                     vw_size = gr.Slider(10, 60, value=24, step=2, label="大小比例 (% of 影像寬度)")
                     vw_angle = gr.Slider(-60, 60, value=-30, step=5, label="旋轉角度 (°)")
-                    vw_gap = gr.Slider(10, 120, value=36, step=4, label="平鋪間距 (px)", visible=True)
+                    vw_gap = gr.Slider(10, 120, value=36, step=2, label="平鋪間距 (px)", visible=True)
                     vw_run_btn = gr.Button("執行可見浮水印", variant="primary")
 
                 with gr.Column(scale=7, elem_classes=["canvas-panel"]):
