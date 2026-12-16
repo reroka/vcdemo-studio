@@ -19,6 +19,7 @@ from core_utils import (
     fmt_psnr,
     make_error_heatmap,
     save_frames_to_video,
+    ensure_browser_playable_video,
     generate_demo_video,
     get_video_frame_count,
     load_video_frames_safe,
@@ -929,6 +930,7 @@ def build_tab06_video():
 
     # ==================== 事件綁定 ====================
     vid_demo_btn.click(fn=generate_demo_video, inputs=[vid_demo_dd], outputs=[vid_in])
+    vid_in.upload(fn=ensure_browser_playable_video, inputs=[vid_in], outputs=[vid_in])
     vid_in.change(fn=_update_start_slider, inputs=[vid_in], outputs=[vid_start])
     vid_rc_en.change(fn=lambda en: gr.update(visible=bool(en)), inputs=[vid_rc_en], outputs=[vid_target_kbps])
     vid_run_btn.click(
@@ -941,6 +943,7 @@ def build_tab06_video():
     ).then(fn=lambda: gr.Info("視訊 GOP 編解碼完成"))
 
     me_demo_btn.click(fn=generate_demo_video, inputs=[me_demo_dd], outputs=[me_vid_in])
+    me_vid_in.upload(fn=ensure_browser_playable_video, inputs=[me_vid_in], outputs=[me_vid_in])
     me_vid_in.change(fn=_update_me_slider, inputs=[me_vid_in], outputs=[me_frame_idx])
     me_run_btn.click(
         fn=run_video_frame_me,
@@ -949,6 +952,7 @@ def build_tab06_video():
     ).then(fn=lambda: gr.Info("動態估測與搜尋路徑分析完成"))
 
     tp_demo_btn.click(fn=generate_demo_video, inputs=[tp_demo_dd], outputs=[tp_vid_in])
+    tp_vid_in.upload(fn=ensure_browser_playable_video, inputs=[tp_vid_in], outputs=[tp_vid_in])
     tp_mode.change(
         fn=lambda mode: gr.update(visible="去雜訊" in str(mode)),
         inputs=[tp_mode],

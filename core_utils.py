@@ -326,6 +326,44 @@ def save_frames_to_video(frames_rgb, fps, prefix):
     return None
 
 
+def ensure_browser_playable_video(path):
+    """上傳影片若為瀏覽器不支援的編碼（如 mp4v），轉成 H.264 供預覽播放。
+
+    轉檔失敗或找不到 ffmpeg 時回傳原路徑，不影響後端處理。
+    """
+    if not path or not os.path.exists(path):
+        return path
+    try:
+        import shutil
+        import subprocess
+
+        try:
+            import imageio_ffmpeg
+
+            ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        except Exception:
+            ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            return path
+        out_path = os.path.join(
+            tempfile.gettempdir(),
+            f"preview_{os.path.splitext(os.path.basename(path))[0]}.mp4",
+        )
+        subprocess.run(
+            [
+                ffmpeg, "-y", "-i", path,
+                "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                "-movflags", "+faststart", "-an", out_path,
+            ],
+            check=True, capture_output=True, timeout=120,
+        )
+        if os.path.exists(out_path) and os.path.getsize(out_path) > 256:
+            return out_path
+    except Exception:
+        pass
+    return path
+
+
 def generate_demo_video(kind="綜合平移與彈跳 (Default)"):
     w, h = VIDEO_PROC_W, VIDEO_PROC_H
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)

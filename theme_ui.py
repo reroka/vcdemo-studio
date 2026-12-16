@@ -336,13 +336,15 @@ button.primary:active, button.secondary:active {
     white-space: nowrap !important;
 }
 .prose table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
     border-collapse: separate;
     border-spacing: 0;
     font-size: 0.85rem;
     margin: 8px 0;
     border: 1px solid #E5E7EB;
     border-radius: 8px;
-    overflow: hidden;
 }
 .prose th {
     background: #F8FAFC !important;
@@ -374,6 +376,63 @@ label span, .label-wrap span {
     padding: 6px 10px;
     border-radius: 0 6px 6px 0;
     margin: 4px 0 8px;
+}
+
+/* 手機版面：控制欄取消 340px 最小寬度、上下堆疊，避免擠壓與水平捲軸 */
+@media (max-width: 768px) {
+    .lecture-header {
+        padding: 12px 14px;
+    }
+    .lecture-title-group h1 {
+        font-size: 1.25rem !important;
+    }
+    .lecture-subtitle {
+        font-size: 0.82rem;
+    }
+    .lecture-badge {
+        display: none;
+    }
+    .onboarding-steps {
+        font-size: 0.76rem;
+        gap: 5px;
+    }
+    .step-arrow {
+        display: none;
+    }
+    .ctrl-panel, .canvas-panel {
+        padding: 12px !important;
+        min-width: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        flex: none !important;
+    }
+    /* 左控右畫布在手機改上下堆疊，不要擠成兩窄欄 */
+    .row:has(> .ctrl-panel),
+    .row:has(> .canvas-panel) {
+        flex-direction: column !important;
+    }
+    .tab-nav {
+        overflow-x: auto !important;
+        flex-wrap: nowrap !important;
+        scrollbar-width: none;
+    }
+    .tab-nav button {
+        white-space: nowrap !important;
+        padding: 8px 10px !important;
+        font-size: 0.85rem !important;
+    }
+    .prose table {
+        font-size: 0.78rem;
+    }
+    .prose th, .prose td {
+        padding: 5px 7px !important;
+    }
+    button.primary, button.secondary {
+        min-height: 44px !important;
+    }
+    img, video {
+        max-width: 100% !important;
+    }
 }
 """
 
