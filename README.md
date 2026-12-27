@@ -42,6 +42,4 @@ python app.py
 
 ## 執行截圖
 
-<!-- 待補：用線上版截圖一張（首頁八模組導覽）放 docs/screenshot.png 後取消註解
-![VCDemo Studio 首頁](docs/screenshot.png)
--->
+![VCDemo Studio 首頁（八模組導覽與共用測試圖）](docs/screenshot.svg)
